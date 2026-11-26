@@ -3,14 +3,15 @@ Assemble `compute_pixel_aggregates`'s per-pixel PAD metrics into 8 georeferenced
 multi-band GeoTIFFs aligned on the CosiaFrance grid.
 
 """
+
 import logging
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import rasterio
 from affine import Affine
 
+from lidar_for_fuel.commons.write_geotiff import write_geotiff
 from lidar_for_fuel.pad_profile.calculate_pad_profile import _format_num
 
 logger = logging.getLogger(__name__)
@@ -70,7 +71,7 @@ def _band_array(values: pd.Series, origin_pixel: tuple, nb_pixels: int, clip: tu
         origin_pixel (tuple): CosiaFrance grid corner (ix, iy) the tile's window is anchored on.
         nb_pixels (int): Tile side length in pixels.
         clip (tuple | None): Optional (min, max) bounds the values are clipped to
-            before being written (e.g. (0.0, 5.0) to cap PAD). Default None.
+            before being written (e.g. (0.0, 1.0) to bound the cover). Default None.
 
     Returns:
         np.ndarray: (nb_pixels, nb_pixels) float32 grid, `NaN` where no pixel matched.
@@ -79,7 +80,7 @@ def _band_array(values: pd.Series, origin_pixel: tuple, nb_pixels: int, clip: tu
 
     data = values.to_numpy(dtype=np.float64)
 
-    # Clip = capping of PADs and cover.
+    # Clip = bounding of the cover (PAD is written raw, as R).
     if clip is not None:
         data = np.clip(data, *clip)
 
@@ -92,40 +93,6 @@ def _band_array(values: pd.Series, origin_pixel: tuple, nb_pixels: int, clip: tu
     array[rows, cols] = data.astype(np.float32)
 
     return array
-
-
-def _write_geotiff(path: Path, bands: dict[str, np.ndarray], transform: Affine, srid: str) -> None:
-    """Write one multi-band GeoTIFF.
-
-    Args:
-        path (Path): Output file path. Parent directories are created if missing.
-        bands (dict[str, np.ndarray]): Band name -> (height, width) float32 array,
-            written in dict order (band 1 first).
-        transform (Affine): Georeferencing transform (see `_raster_transform`).
-        srid (str): Spatial reference of the output raster (e.g. "EPSG:2154").
-
-    Returns:
-        None
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    height, width = next(iter(bands.values())).shape
-
-    with rasterio.open(
-        path,
-        "w",
-        driver="GTiff",
-        height=height,
-        width=width,
-        count=len(bands),
-        dtype="float32",
-        crs=srid,
-        transform=transform,
-        nodata=np.nan,
-    ) as dst:
-        for band_index, (name, array) in enumerate(bands.items(), start=1):
-            dst.write(array, band_index)
-            dst.set_band_description(band_index, name)
 
 
 def export_raster(
@@ -186,9 +153,10 @@ def export_raster(
         "cover": ["Cover_2", "Cover_4", "Cover_6"],
         "dates_pad": ["Date_maj", "Date_min", "Date_max"],
     }
+    # PAD is written raw, as R `pad_metrics`: the fuel metrics cap it when they read it
     raster_clip: dict[str, tuple | None] = {
-        "pad_sb_0.5m": (0.0, 5.0),
-        "pad_profile_1m": (0.0, 5.0),
+        "pad_sb_0.5m": None,
+        "pad_profile_1m": None,
         "class_count": None,
         "entering_rays": None,
         "intercept_ray": None,
@@ -203,7 +171,7 @@ def export_raster(
         clip = raster_clip[raster_name]
         bands = {name: _band_array(aggregated[name], origin_pixel, nb_pixels, clip=clip) for name in columns}
         path = output_dir / f"{tile_stem}_{raster_name}.tif"
-        _write_geotiff(path, bands, transform, srid)
+        write_geotiff(path, bands, transform, srid)
         written[raster_name] = path
         logger.info("Wrote %s (%d bands) to %s", raster_name, len(bands), path)
 
