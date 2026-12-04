@@ -47,6 +47,20 @@ python -m lidar_for_fuel.main_fuel_metrics io.input_dir=<step 2 output dir> io.o
 
 Example: [scripts/example_launch_fuel_metrics.sh](scripts/example_launch_fuel_metrics.sh).
 
+### Comparison with the INRAE reference
+
+```bash
+python -m lidar_for_fuel.main_compare io.input_dir=<IGN dir> io.output_dir=<output dir> compare.inrae_dir=<INRAE run dir>
+```
+
+Compares the preprocessed clouds (step 1) of the IGN with those of an INRAE run, point by point.
+
+- **Input**: the `.laz` files of `<IGN dir>/preprocessed/`, the output directory of step 1 (the `.copc.laz` copies are ignored), or only `io.input_filename` if it is set, and the `*_preproc.laz` files of `<INRAE run dir>/preproc/`. All the INRAE tiles that touch an IGN tile are read, then cropped to the IGN tile.
+- **Output**: for each tile, `<output dir>/<tile>/rapport_nuages_<tile>.md` (in French) and its figure: number of paired points, statistics and histograms of the differences IGN − INRAE (sensor position, normalized height), number of points per class. A tile without INRAE data is skipped with a warning.
+- **Resources**: about 3 min and 3.5 GB of memory for a tile of 42 million points.
+
+Example: [scripts/example_launch_compare.sh](scripts/example_launch_compare.sh).
+
 ## Project tree
 
 

@@ -82,6 +82,9 @@ fuel_metrics:
   # PAD cap (m²/m³) applied when step 3 reads the PAD raster; R does not cap. Finite > 0
   pad_max: 5
 
+compare:
+  inrae_dir: null  # directory of the INRAE run, with its preprocessed clouds in preproc/
+
 dtm:
   download:
     resolution: 0.5 # Pixel size in metres

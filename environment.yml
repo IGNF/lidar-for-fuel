@@ -9,6 +9,7 @@ dependencies:
   - conda-forge:python-pdal>=3.4
   - rasterio
   - gdal
+  - matplotlib
 # --------- hydra configs --------- #
   - hydra-core
   - hydra-colorlog

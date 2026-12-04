@@ -1,0 +1,156 @@
+import logging
+import shutil
+
+import numpy as np
+import pytest
+from hydra import compose, initialize
+
+from lidar_for_fuel.main_compare import main
+
+
+def _config(*overrides):
+    """configs/config.yaml with `overrides`, as `python -m lidar_for_fuel.main_compare` builds it."""
+    with initialize(config_path="../../configs", version_base="1.2"):
+        return compose(config_name="config", overrides=list(overrides))
+
+
+def _run(clouds, *overrides):
+    main(
+        _config(
+            f"io.input_dir={clouds.ign_dir}",
+            f"io.output_dir={clouds.output_dir}",
+            f"compare.inrae_dir={clouds.inrae_dir}",
+            *overrides,
+        )
+    )
+
+
+def _reports(clouds):
+    return sorted(path.name for path in clouds.output_dir.glob("*/*.md"))
+
+
+@pytest.fixture
+def second_tile(clouds, write_cloud):
+    """Second IGN tile, 0516_6856. The INRAE clouds do not reach it."""
+    extra = {name: np.ones(2) for name in ("h_abg", "X_sensor", "Y_sensor", "Z_sensor")}
+    path = clouds.ign_dir / "preprocessed/Semis_2024_0516_6856_LA93_IGN69.laz"
+    return write_cloud(path, [516100, 516900], [6855100, 6855900], [300, 301], [5, 5], extra)
+
+
+# --- Folder or file ---------------------------------------------------------------------------
+
+
+def test_main_compare_processes_the_tiles_of_a_folder(clouds, second_tile, write_cloud, caplog):
+    extra = {name: np.ones(2) for name in ("Easting", "Northing", "Elevation")} | {"Zref": np.array([300, 301])}
+    write_cloud(clouds.preproc_dir / "east_preproc.laz", [516100, 516900], [6855100, 6855900], [1, 1], [5, 5], extra)
+    for path in list((clouds.ign_dir / "preprocessed").iterdir()):
+        shutil.copy(path, path.with_suffix(".copc.laz"))
+
+    with caplog.at_level(logging.INFO):
+        _run(clouds)
+
+    assert _reports(clouds) == ["rapport_nuages_0513_6856.md", "rapport_nuages_0516_6856.md"]
+    processed = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Processing tile")]
+    assert processed == [
+        "Processing tile : Semis_2024_0513_6856_LA93_IGN69",
+        "Processing tile : Semis_2024_0516_6856_LA93_IGN69",
+    ]
+
+
+def test_main_compare_processes_only_the_input_filename(clouds, second_tile):
+    _run(clouds, f"io.input_filename={clouds.ign_file.name}")
+
+    assert _reports(clouds) == ["rapport_nuages_0513_6856.md"]
+
+
+def test_main_compare_uses_the_trajectory_nodata_of_the_config(clouds, edit_cloud):
+    def remove_trajectory(las):
+        for name in ("X_sensor", "Y_sensor", "Z_sensor"):
+            las[name] = np.full(len(las.points), -9999.0)
+
+    edit_cloud(clouds.ign_file, remove_trajectory)
+
+    _run(clouds, "preprocessing.trajectory.nodata=-9999")
+
+    report = clouds.output_dir / clouds.tile / f"rapport_nuages_{clouds.tile}.md"
+    assert "| Points sans trajectoire | 2000 | — |" in report.read_text(encoding="utf-8")
+
+
+def test_main_compare_does_not_modify_the_inputs(clouds):
+    files = [*clouds.ign_dir.rglob("*.laz"), *clouds.inrae_dir.rglob("*.laz")]
+    before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in files}
+
+    _run(clouds)
+
+    assert {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in files} == before
+    assert [*clouds.ign_dir.rglob("*.laz"), *clouds.inrae_dir.rglob("*.laz")] == files
+
+
+def test_main_compare_folder_without_cloud_logs_a_warning(clouds, caplog):
+    clouds.ign_file.unlink()
+
+    with caplog.at_level(logging.WARNING):
+        _run(clouds)
+
+    assert caplog.messages == [
+        f"No *.laz file in the input directory ({clouds.ign_dir / 'preprocessed'}): " "nothing to process"
+    ]
+
+
+# --- Tile without INRAE cloud -----------------------------------------------------------------
+
+
+def test_main_compare_folder_skips_a_tile_without_inrae_cloud(clouds, write_cloud, caplog):
+    # First in the alphabetical order: the next tile must still be processed
+    extra = {name: np.ones(2) for name in ("h_abg", "X_sensor", "Y_sensor", "Z_sensor")}
+    path = clouds.ign_dir / "preprocessed/Semis_2024_0500_6856_LA93_IGN69.laz"
+    write_cloud(path, [500100, 500900], [6855100, 6855900], [300, 301], [5, 5], extra)
+
+    with caplog.at_level(logging.WARNING):
+        _run(clouds)
+
+    assert len(caplog.messages) == 1 and "0500_6856" in caplog.messages[0]
+    assert _reports(clouds) == ["rapport_nuages_0513_6856.md"]
+
+
+def test_main_compare_input_filename_without_inrae_cloud_raises(clouds, second_tile):
+    with pytest.raises(FileNotFoundError, match="0516_6856"):
+        _run(clouds, f"io.input_filename={second_tile.name}")
+
+
+# --- Config errors ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "key, message",
+    [
+        ("io.input_dir", "config.io.input_dir is empty, please provide an input directory in the configuration"),
+        ("io.output_dir", "config.io.output_dir is empty, please provide an output directory in the configuration"),
+        (
+            "compare.inrae_dir",
+            "config.compare.inrae_dir is empty, please provide an input directory in the configuration",
+        ),
+    ],
+)
+def test_main_compare_null_directory_raises(clouds, key, message):
+    with pytest.raises(ValueError, match=rf"^{message}$"):
+        _run(clouds, f"{key}=null")
+
+
+@pytest.mark.parametrize(
+    "key, folder", [("io.input_dir", "ign"), ("io.input_dir", "ign/preprocessed"), ("compare.inrae_dir", "inrae")]
+)
+def test_main_compare_missing_directory_raises(clouds, key, folder):
+    missing = clouds.ign_dir.parent / folder
+    shutil.rmtree(missing)
+
+    with pytest.raises(FileNotFoundError, match=rf"directory \({missing}\) doesn't exist.$"):
+        _run(clouds)
+    assert not clouds.output_dir.exists()
+
+
+def test_main_compare_missing_preproc_directory_raises(clouds):
+    shutil.rmtree(clouds.preproc_dir)
+
+    with pytest.raises(FileNotFoundError, match=rf"directory \({clouds.preproc_dir}\) doesn't exist.$"):
+        _run(clouds)
