@@ -32,7 +32,8 @@ def test_compare_clouds_real_tile(tmp_path, clouds_parameters):
     result = compare_clouds(match, **params)
 
     assert (result.total("IGN"), result.total("INRAE"), result.paired) == (42_038_996, 42_043_683, 42_037_846)
-    assert (len(result.inrae_files), len(result.left_out)) == (4, 5)
+    assert (len(match.inrae_files), len(match.left_out)) == (4, 5)
+    assert result.without_trajectory == {"IGN": 0, "INRAE": 0}
     assert (result.class_counts["IGN"][18], result.class_counts["INRAE"][18]) == (3_137, 4_295)
     expected_mae = {"X capteur": 0.103, "Y capteur": 1.28e-4, "Z capteur": 8.67e-5, "Z normalisé": 3.93e-3}
     for label, mae in expected_mae.items():
@@ -40,5 +41,6 @@ def test_compare_clouds_real_tile(tmp_path, clouds_parameters):
 
     text = write_report(result, tmp_path, **report_params).read_text(encoding="utf-8")
     assert "| Points dans la partie comparée | 42038996 | 42043683 |" in text
-    assert "4 dalles" in text
-    assert "Classe 18 : présente dans les deux nuages." in text
+    assert "- Nuage IGN : `Semis_2024_0513_6856_LA93_IGN69.laz`" in text
+    assert "- Nuages INRAE : `513000_6855497_preproc.laz`, `513000_6855997_preproc.laz`, " in text
+    assert "| Points sans trajectoire | 0 | 0 |" in text

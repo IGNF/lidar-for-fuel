@@ -139,7 +139,7 @@ def test_compare_clouds(clouds):
     assert result.unpaired("IGN") == result.unpaired("INRAE") == 0
     assert result.duplicates == {"IGN": 0, "INRAE": 0}
     assert result.class_counts["IGN"][18] == result.class_counts["INRAE"][18] == 10
-    assert result.without_trajectory == 0
+    assert result.without_trajectory == {"IGN": 0, "INRAE": 0}
     for label, value in _EXPECTED_DIFFERENCES.items():
         np.testing.assert_allclose(result.differences[label], value, atol=1e-6)
 
@@ -215,12 +215,31 @@ def test_compare_clouds_excludes_points_without_trajectory_from_the_sensor(cloud
 
     result = clouds.compare(**clouds.params, trajectory_nodata=nodata)
 
-    assert result.without_trajectory == 30
+    assert result.without_trajectory == {"IGN": 30, "INRAE": 0}
     assert result.paired == clouds.n_points
     assert result.class_counts["IGN"][18] == 10
     for label in ("X capteur", "Y capteur", "Z capteur"):
         assert compute_statistics(result.differences[label])["n"] == clouds.n_points - 30
     assert compute_statistics(result.differences["Z capteur"])["biais"] == pytest.approx(-0.2)
+    assert compute_statistics(result.differences["Z normalisé"])["n"] == clouds.n_points
+
+
+@pytest.mark.parametrize("unknown", [0, np.nan])
+def test_compare_clouds_excludes_inrae_points_without_trajectory_from_the_sensor(clouds, edit_cloud, unknown):
+    def remove_trajectory(las):
+        for name in ("Easting", "Northing", "Elevation"):
+            values = np.array(las[name])
+            values[:20] = unknown
+            las[name] = values
+
+    edit_cloud(clouds.preproc_inrae_dir / "north_preproc.laz", remove_trajectory)
+
+    result = clouds.compare(**clouds.params)
+
+    assert result.without_trajectory == {"IGN": 0, "INRAE": 20}
+    assert result.paired == clouds.n_points
+    for label in ("X capteur", "Y capteur", "Z capteur"):
+        assert compute_statistics(result.differences[label])["n"] == clouds.n_points - 20
     assert compute_statistics(result.differences["Z normalisé"])["n"] == clouds.n_points
 
 
@@ -259,7 +278,7 @@ def test_compare_clouds_only_in_the_kept_inrae_clouds(clouds):
 def test_compare_clouds_without_the_strips_left_out(clouds, north_strip):
     result = clouds.compare(**clouds.params)
 
-    assert [path.name for path in result.left_out] == ["strip_preproc.laz"]
+    assert [path.name for path in result.inrae_files] == ["north_preproc.laz", "south_preproc.laz"]
     assert result.paired == result.total("IGN") == result.total("INRAE") == clouds.n_points
 
 
@@ -333,7 +352,7 @@ def test_compare_clouds_without_sensor_dimension(clouds, edit_cloud):
     result = clouds.compare(**params)
 
     assert list(result.differences) == ["H"]
-    assert result.without_trajectory == 0
+    assert result.without_trajectory == {"IGN": 0, "INRAE": 0}
     np.testing.assert_allclose(result.differences["H"], 0.5, atol=1e-6)
 
 

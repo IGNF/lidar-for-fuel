@@ -30,7 +30,7 @@ class Dimension:
     label: str  # name in the report
     ign: str
     inrae: tuple[str, ...]  # accepted names, the first one found is used: they depend on the INRAE run
-    sensor: bool = False  # part of the sensor position, unknown for the IGN points without trajectory
+    sensor: bool = False  # part of the sensor position, unknown for the points without trajectory
 
 
 def dimensions_from_config(dimensions: list) -> list[Dimension]:
@@ -69,11 +69,10 @@ class CloudComparison:
     extent: tuple[int, int, int, int]  # xmin, ymin, xmax, ymax (m)
     ign_file: Path
     inrae_files: list[Path]
-    left_out: list[Path]  # INRAE clouds that touch the tile but were not read (see TileMatch)
     dimensions: list[Dimension]
     coverage: float  # share of the IGN tile covered by the kept INRAE tiles: the compared area
     paired: int
-    without_trajectory: int  # IGN points whose sensor position is unknown
+    without_trajectory: dict[str, int]  # points whose sensor position is unknown
     duplicates: dict[str, int]
     class_counts: dict[str, np.ndarray]  # number of points of each class (256 values)
     differences: dict[str, np.ndarray]  # label of the dimension -> IGN - INRAE on the paired points
@@ -325,7 +324,8 @@ def compare_clouds(
 
     # Area of each INRAE cloud in the tile, read one after the other: the two whole clouds would not fit in memory
     areas = [tuple(int(v) for v in _to_cm(np.array(area))) for area in match.areas]
-    paired = without_trajectory = 0
+    paired = 0
+    without_trajectory = {"IGN": 0, "INRAE": 0}
     duplicates = {"IGN": 0, "INRAE": 0}
     class_counts = {"IGN": np.zeros(256, np.int64), "INRAE": np.zeros(256, np.int64)}
     sensor = np.array([d.sensor for d in dimensions], dtype=bool)  # columns of the sensor position
@@ -337,10 +337,12 @@ def compare_clouds(
         # Classes counted on all the points, paired or not
         class_counts["IGN"] += np.bincount(ign.classification, minlength=256)
         class_counts["INRAE"] += np.bincount(inrae.classification, minlength=256)
-        # Points without trajectory: sensor set to NaN, left out of the statistics; the others stay compared
-        unknown_sensor = (ign.values[:, sensor] == trajectory_nodata).all(axis=1) & sensor.any()
-        ign.values[np.ix_(unknown_sensor, sensor)] = np.nan
-        without_trajectory += int(unknown_sensor.sum())
+        # Points without trajectory (sensor at nodata or NaN): sensor set to NaN, left out of the statistics
+        for producer, points in (("IGN", ign), ("INRAE", inrae)):
+            position = points.values[:, sensor]
+            unknown_sensor = ((position == trajectory_nodata) | np.isnan(position)).all(axis=1) & sensor.any()
+            points.values[np.ix_(unknown_sensor, sensor)] = np.nan
+            without_trajectory[producer] += int(unknown_sensor.sum())
         in_ign, in_inrae, ambiguous_ign, ambiguous_inrae = match_keys(ign.key, inrae.key)
         duplicates["IGN"] += ambiguous_ign
         duplicates["INRAE"] += ambiguous_inrae
@@ -354,7 +356,6 @@ def compare_clouds(
         extent=extent,
         ign_file=match.ign_file,
         inrae_files=match.inrae_files,
-        left_out=match.left_out,
         dimensions=dimensions,
         coverage=coverage,
         paired=paired,

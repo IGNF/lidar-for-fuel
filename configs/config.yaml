@@ -86,7 +86,7 @@ compare:
   inrae_dir: null  # directory of the INRAE run, with its preprocessed clouds in preproc/
   clouds:
     # Differences IGN - INRAE on the paired points. "inrae": accepted names, the first one found is used (they
-    # depend on the run). "sensor": unknown for the IGN points without trajectory (preprocessing.trajectory.nodata)
+    # depend on the run). "sensor": unknown for the points without trajectory (preprocessing.trajectory.nodata or NaN)
     dimensions:
       - {label: "X capteur", ign: X_sensor, inrae: [Easting, X_sensor], sensor: true}
       - {label: "Y capteur", ign: Y_sensor, inrae: [Northing, Y_sensor], sensor: true}
@@ -95,7 +95,6 @@ compare:
     # Real altitude, used with X and Y to pair the points (Z is the normalized height in the INRAE clouds)
     ign_altitude: Z
     inrae_altitude: Zref
-    outlier_class: 18  # must be present in both clouds; the report says on which side it is missing
     # Share of the IGN tile that an INRAE tile must cover to be read. The INRAE tiles (500 m) are shifted from the
     # IGN ones: 4 of them cover about 25 % of the tile each, a few more only a strip of its edges (under 1 %). The
     # parts of the tile in the INRAE tiles left out are not compared.

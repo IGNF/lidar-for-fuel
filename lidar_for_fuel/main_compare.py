@@ -86,13 +86,7 @@ def main(config: DictConfig):
                 raise
             logger.warning("%s: tile skipped", error)
             continue
-        report = write_report(
-            result,
-            Path(output_dir),
-            min_coverage=clouds.min_coverage,
-            min_inrae_share=clouds.min_inrae_share,
-            outlier_class=clouds.outlier_class,
-        )
+        report = write_report(result, Path(output_dir), min_coverage=clouds.min_coverage)
         logger.info("Report written: %s", report)
 
 

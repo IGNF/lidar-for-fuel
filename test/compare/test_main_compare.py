@@ -75,7 +75,7 @@ def test_main_compare_uses_the_trajectory_nodata_of_the_config(clouds, edit_clou
     _run(clouds, "preprocessing.trajectory.nodata=-9999")
 
     report = clouds.output_dir / clouds.tile / f"rapport_nuages_{clouds.tile}.md"
-    assert "| Points sans trajectoire | 2000 | — |" in report.read_text(encoding="utf-8")
+    assert "| Points sans trajectoire | 2000 | 0 |" in report.read_text(encoding="utf-8")
 
 
 def test_main_compare_does_not_modify_the_inputs(clouds):

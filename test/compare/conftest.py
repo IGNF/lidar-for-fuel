@@ -46,12 +46,7 @@ def clouds_parameters() -> tuple[dict, dict]:
         "tile_width": config.tile_geometry.tile_width,
         "min_inrae_share": clouds.min_inrae_share,
     }
-    report = {
-        "min_coverage": clouds.min_coverage,
-        "min_inrae_share": clouds.min_inrae_share,
-        "outlier_class": clouds.outlier_class,
-    }
-    return compare, report
+    return compare, {"min_coverage": clouds.min_coverage}
 
 
 @pytest.fixture

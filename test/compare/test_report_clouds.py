@@ -26,13 +26,15 @@ def test_write_report(clouds):
     assert "| Dimension | Calcul | n | Biais | MAE | RMSE |" in text
     assert "| Z capteur | Z_sensor (IGN) − Elevation ou Z_sensor (INRAE) | 2000 | -0,2 | 0,2 | 0,2 |" in text
     assert "| 18 | 10 | 10 | +0 |" in text
-    assert "Classe 18 : présente dans les deux nuages." in text
+    assert "Classe 18" not in text
     assert "Attention" not in text
     assert re.search(r"- Part de la dalle comparée : 99,9\d\d %, couverte par les dalles INRAE gardées", text)
-    assert "écartées" not in text
+    assert f"- Nuage IGN : `{clouds.ign_file.name}`" in text
+    assert "- Nuages INRAE : `north_preproc.laz`, `south_preproc.laz`" in text
+    assert "| Points sans trajectoire | 0 | 0 |" in text
 
 
-def test_write_report_lists_the_inrae_clouds_left_out(clouds, write_cloud):
+def test_write_report_does_not_name_the_inrae_clouds_left_out(clouds, write_cloud):
     extra = {name: np.ones(2) for name in ("Easting", "Northing", "Elevation")} | {"Zref": np.array([300, 301])}
     write_cloud(
         clouds.preproc_inrae_dir / "strip_preproc.laz", [513000, 514000], [6855995, 6856000], [1, 1], [5, 5], extra
@@ -40,7 +42,8 @@ def test_write_report_lists_the_inrae_clouds_left_out(clouds, write_cloud):
 
     text = _report(clouds)
 
-    assert "- Dalles INRAE écartées, chacune sous 20 % de la dalle : `strip_preproc.laz`" in text
+    assert "strip_preproc" not in text
+    assert "- Nuages INRAE : `north_preproc.laz`, `south_preproc.laz`" in text
 
 
 def test_write_report_different_counts(clouds, edit_cloud):
@@ -123,23 +126,9 @@ def test_write_report_points_without_trajectory(clouds, edit_cloud):
 
     text = _report(clouds)
 
-    assert "| Points sans trajectoire | 2000 | — |" in text
+    assert "| Points sans trajectoire | 2000 | 0 |" in text
     assert "| X capteur | X_sensor (IGN) − Easting ou X_sensor (INRAE) | 0 | — | — | — |" in text
     assert "| Z normalisé | h_abg (IGN) − Z (INRAE) | 2000 | +0,5 |" in text
-
-
-@pytest.mark.parametrize("missing", [["IGN"], ["INRAE"], ["IGN", "INRAE"]])
-def test_write_report_says_where_class_18_is_missing(clouds, edit_cloud, missing):
-    def remove_class_18(las):
-        las.classification = np.full(len(las.points), 5)
-
-    if "IGN" in missing:
-        edit_cloud(clouds.ign_file, remove_class_18)
-    if "INRAE" in missing:
-        for path in clouds.preproc_inrae_dir.iterdir():
-            edit_cloud(path, remove_class_18)
-
-    assert f"Classe 18 : **absente** côté {' et '.join(missing)}." in _report(clouds)
 
 
 def test_plot_histograms_odd_number_of_dimensions(clouds, monkeypatch, tmp_path):
@@ -161,11 +150,8 @@ def test_write_report_uses_the_parameters(clouds):
     params = clouds.params | {"dimensions": [Dimension("Hauteur", "h_abg", ("Z",))]}
     result = clouds.compare(**params)
 
-    text = write_report(result, clouds.output_dir, min_coverage=1.01, min_inrae_share=0.2, outlier_class=5).read_text(
-        encoding="utf-8"
-    )
+    text = write_report(result, clouds.output_dir, min_coverage=1.01).read_text(encoding="utf-8")
 
     assert "| Hauteur | h_abg (IGN) − Z (INRAE) | 2000 | +0,5 |" in text
     assert "| X capteur" not in text
     assert "> **Attention :** les dalles INRAE ne couvrent que" in text  # below min_coverage = 101 %
-    assert "Classe 5 : présente dans les deux nuages." in text

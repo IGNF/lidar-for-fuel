@@ -65,17 +65,13 @@ def plot_histograms(result: CloudComparison, path: Path) -> None:
     fig.savefig(path, dpi=130)
 
 
-def write_report(
-    result: CloudComparison, output_dir: Path, min_coverage: float, min_inrae_share: float, outlier_class: int
-) -> Path:
+def write_report(result: CloudComparison, output_dir: Path, min_coverage: float) -> Path:
     """Write the report of a tile and its figure in `output_dir/<tile>/`.
 
     Args:
         result (CloudComparison): Result of the comparison.
         output_dir (Path): Output directory.
         min_coverage (float): Share of the tile (0 to 1) below which the report warns of a partial INRAE coverage.
-        min_inrae_share (float): Share of the tile (0 to 1) under which an INRAE cloud was left out.
-        outlier_class (int): Class that must be present in both clouds; the report says on which side it is missing.
 
     Returns:
         Path: the report, `rapport_nuages_<tile>.md`.
@@ -93,15 +89,10 @@ def write_report(
         f"- Produit le {datetime.now():%Y-%m-%d %H:%M:%S}",
         f"- Dalle IGN : X {xmin} → {xmax}, Y {ymin} → {ymax}",
         f"- Part de la dalle comparée : {_format_percent(result.coverage, 1)}, couverte par les dalles INRAE gardées",
-        f"- Nuage IGN : `{result.ign_file}`",
-        f"- Nuages INRAE : {len(result.inrae_files)} dalles de `{result.inrae_files[0].parent}`",
+        f"- Nuage IGN : `{result.ign_file.name}`",
+        f"- Nuages INRAE : {', '.join(f'`{path.name}`' for path in result.inrae_files)}",
+        "",
     ]
-    if result.left_out:
-        lines.append(
-            f"- Dalles INRAE écartées, chacune sous {_format_number(100 * min_inrae_share)} % de la dalle : "
-            + ", ".join(f"`{path.name}`" for path in result.left_out)
-        )
-    lines.append("")
     if result.coverage < min_coverage:
         covered = _format_percent(result.coverage, 1)
         lines += [f"> **Attention :** les dalles INRAE ne couvrent que {covered} de la dalle IGN.", ""]
@@ -115,12 +106,12 @@ def write_report(
         f"| {result.paired} ({_format_percent(result.paired, n_inrae)}) |",
         f"| Points non appariés | {result.unpaired('IGN')} | {result.unpaired('INRAE')} |",
         f"| Points en double, non appariés | {result.duplicates['IGN']} | {result.duplicates['INRAE']} |",
-        f"| Points sans trajectoire | {result.without_trajectory} | — |",
+        f"| Points sans trajectoire | {result.without_trajectory['IGN']} | {result.without_trajectory['INRAE']} |",
         "",
         "Deux points sont appariés quand X, Y et l'altitude réelle sont égaux au centimètre. Un point est en double "
         "quand plusieurs points du nuage IGN ou du nuage INRAE ont sa position.",
         "",
-        "Les points IGN sans trajectoire sont exclus des statistiques et des histogrammes du capteur.",
+        "Les points sans trajectoire sont exclus des statistiques et des histogrammes du capteur.",
         "",
         "## Différences IGN − INRAE sur les points appariés (m)",
         "",
@@ -147,10 +138,7 @@ def write_report(
     ign_counts, inrae_counts = result.class_counts["IGN"], result.class_counts["INRAE"]
     for c in np.flatnonzero(ign_counts + inrae_counts):
         lines.append(f"| {c} | {ign_counts[c]} | {inrae_counts[c]} | {ign_counts[c] - inrae_counts[c]:+d} |")
-    lines.append(f"| **Total** | {n_ign} | {n_inrae} | {n_ign - n_inrae:+d} |")
-    missing = [producer for producer, counts in result.class_counts.items() if counts[outlier_class] == 0]
-    status = f"**absente** côté {' et '.join(missing)}" if missing else "présente dans les deux nuages"
-    lines += ["", f"Classe {outlier_class} : {status}.", ""]
+    lines += [f"| **Total** | {n_ign} | {n_inrae} | {n_ign - n_inrae:+d} |", ""]
 
     report = folder / f"rapport_nuages_{result.tile}.md"
     report.write_text("\n".join(lines), encoding="utf-8")
