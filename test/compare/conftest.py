@@ -45,7 +45,6 @@ def clouds_parameters() -> tuple[dict, dict]:
         "min_coverage": clouds.min_coverage,
         "tile_width": config.tile_geometry.tile_width,
         "min_inrae_share": clouds.min_inrae_share,
-        "n_bands": clouds.n_bands,
     }
     report = {
         "min_coverage": clouds.min_coverage,
@@ -71,7 +70,7 @@ def clouds(tmp_path, clouds_parameters):
     x = np.round(rng.uniform(513000, 514000, N_POINTS), 2)
     y = np.round(rng.uniform(6855000, 6856000, N_POINTS), 2)
     x[:4], y[:4] = [513000, 514000, 513000, 514000], [6855000, 6855000, 6856000, 6856000]  # tile corners
-    y[4:12] = np.repeat([6855250, 6855500, 6855750, 6855250.01], 2)  # limits of the bands read one by one
+    y[4:12] = np.repeat([6855250, 6855500, 6855750, 6855250.01], 2)  # near the limit of the INRAE tiles
     altitude = np.round(rng.uniform(280, 340, N_POINTS), 2)
     height = np.round(altitude - 280, 2)
     classes = np.where(np.arange(N_POINTS) < 10, 18, 5)

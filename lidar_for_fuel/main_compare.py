@@ -79,7 +79,6 @@ def main(config: DictConfig):
                 ign_altitude=clouds.ign_altitude,
                 inrae_altitude=clouds.inrae_altitude,
                 min_coverage=clouds.min_coverage,
-                n_bands=clouds.n_bands,
                 trajectory_nodata=config.preprocessing.trajectory.nodata,
             )
         except MissingInraeCloudError as error:

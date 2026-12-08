@@ -101,9 +101,6 @@ compare:
     # parts of the tile in the INRAE tiles left out are not compared.
     min_inrae_share: 0.2
     min_coverage: 0.99  # share of the tile covered by the kept INRAE tiles below which the report warns
-    # Horizontal bands of the tile, read one after the other: more bands use less memory (about 3.5 GB with 4 bands
-    # for 42 million points) but read the clouds more times. Each band must be under 1310 m.
-    n_bands: 4
 
 dtm:
   download:

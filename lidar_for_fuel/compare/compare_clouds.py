@@ -16,7 +16,7 @@ from pdaltools.las_info import get_tile_origin_using_header_info
 logger = logging.getLogger(__name__)
 
 _CHUNK_SIZE = 2_000_000  # points
-# Bits of the position key (cm): Z in the 24 lowest ones, then Y relative to the band, then X relative to the tile
+# Bits of the position key (cm): Z in the 24 lowest ones, then Y and X relative to the compared area
 _Z_BITS, _Y_BITS, _X_BITS = 24, 17, 22  # 24 + 17 + 22 = 63, the sign bit of the int64 stays free
 
 
@@ -206,19 +206,19 @@ def _to_cm(values: np.ndarray) -> np.ndarray:
 
 
 def read_points(
-    paths: list[Path],
-    box_cm: tuple[int, int, int, int],
-    areas_cm: list[tuple[int, int, int, int]],
+    path: Path,
+    area_cm: tuple[int, int, int, int],
+    done_cm: list[tuple[int, int, int, int]],
     altitude: str,
     dimensions: list[tuple[str, ...]],
 ) -> Points:
-    """Read the points of a box that are in one of the compared areas, chunk by chunk.
+    """Read the points of a cloud in a compared area, chunk by chunk.
 
     Args:
-        paths (list[Path]): Clouds to read.
-        box_cm (tuple[int, int, int, int]): xmin, ymin, xmax, ymax of the box (cm), bounds included.
-        areas_cm (list[tuple[int, int, int, int]]): xmin, ymin, xmax, ymax of the compared areas (cm), bounds
-            included.
+        path (Path): Cloud to read.
+        area_cm (tuple[int, int, int, int]): xmin, ymin, xmax, ymax of the area (cm), bounds included.
+        done_cm (list[tuple[int, int, int, int]]): Areas already compared (cm): their points are left out, so that
+            a point is compared only once when two INRAE tiles overlap.
         altitude (str): Dimension of the real altitude.
         dimensions (list[tuple[str, ...]]): Accepted names of each dimension to read.
 
@@ -226,35 +226,29 @@ def read_points(
         KeyError: If a dimension is missing in a cloud.
 
     Returns:
-        Points: the points of the box. Their key packs X, Y and the real altitude in cm.
+        Points: the points of the area. Their key packs X, Y and the real altitude in cm.
     """
-    xmin, ymin, xmax, ymax = box_cm
+    xmin, ymin, xmax, ymax = area_cm
     keys, classes, values = [], [], []
-    for path in paths:
-        with laspy.open(path) as reader:
-            header = reader.header
-            # Before the Y test: a missing dimension is reported even if the cloud is skipped
-            altitude_name = _find_dimension(header, (altitude,), path)
-            names = [_find_dimension(header, accepted, path) for accepted in dimensions]
-            # Skip a cloud outside the box without decompressing it (1 cm margin for rounding)
-            if header.y_max * 100 < ymin - 1 or header.y_min * 100 > ymax + 1:
+    with laspy.open(path) as reader:
+        altitude_name = _find_dimension(reader.header, (altitude,), path)
+        names = [_find_dimension(reader.header, accepted, path) for accepted in dimensions]
+        # By chunks, to limit the memory used
+        for chunk in reader.chunk_iterator(_CHUNK_SIZE):
+            # Integer cm: the same position gives the same value in both clouds, whatever their LAS scale
+            x, y = _to_cm(np.asarray(chunk.x)), _to_cm(np.asarray(chunk.y))
+            inside = (x >= xmin) & (x <= xmax) & (y >= ymin) & (y <= ymax)
+            for a, b, c, d in done_cm:
+                inside &= ~((x >= a) & (x <= c) & (y >= b) & (y <= d))
+            if not inside.any():
                 continue
-            # By chunks, to limit the memory used
-            for chunk in reader.chunk_iterator(_CHUNK_SIZE):
-                # Integer cm: the same position gives the same value in both clouds, whatever their LAS scale
-                x, y = _to_cm(np.asarray(chunk.x)), _to_cm(np.asarray(chunk.y))
-                inside = (x >= xmin) & (x <= xmax) & (y >= ymin) & (y <= ymax)
-                # Only the compared areas: the strips of the INRAE clouds left out are not compared
-                inside &= np.logical_or.reduce([(x >= a) & (x <= c) & (y >= b) & (y <= d) for a, b, c, d in areas_cm])
-                if not inside.any():
-                    continue
-                # + 10 km: the bit packing needs a positive altitude
-                z = _to_cm(_read_dimension(chunk, altitude_name)[inside]) + 1_000_000
-                # One int64 per position, so that pairing is a sort of integers
-                keys.append(((x[inside] - xmin) << (_Y_BITS + _Z_BITS)) | ((y[inside] - ymin) << _Z_BITS) | z)
-                classes.append(np.asarray(chunk.classification)[inside].astype(np.uint8))
-                # One column per compared dimension
-                values.append(np.column_stack([_read_dimension(chunk, name)[inside] for name in names]))
+            # + 10 km: the bit packing needs a positive altitude
+            z = _to_cm(_read_dimension(chunk, altitude_name)[inside]) + 1_000_000
+            # One int64 per position, so that pairing is a sort of integers
+            keys.append(((x[inside] - xmin) << (_Y_BITS + _Z_BITS)) | ((y[inside] - ymin) << _Z_BITS) | z)
+            classes.append(np.asarray(chunk.classification)[inside].astype(np.uint8))
+            # One column per compared dimension
+            values.append(np.column_stack([_read_dimension(chunk, name)[inside] for name in names]))
     if not keys:
         return Points(np.empty(0, np.int64), np.empty(0, np.uint8), np.empty((0, len(dimensions))))
     return Points(np.concatenate(keys), np.concatenate(classes), np.concatenate(values))
@@ -294,10 +288,13 @@ def compare_clouds(
     ign_altitude: str,
     inrae_altitude: str,
     min_coverage: float,
-    n_bands: int,
     trajectory_nodata: float = 0,
 ) -> CloudComparison:
     """Compare a preprocessed IGN cloud with the INRAE clouds, on the extent of the IGN tile.
+
+    The tile is compared INRAE cloud by INRAE cloud: the IGN points in the area of an INRAE cloud are paired with
+    its points by X, Y and real altitude (Z for IGN, Zref for INRAE), then the next INRAE cloud is read. Only one
+    area of each cloud is in memory at a time.
 
     Args:
         match (TileMatch): IGN tile and its INRAE clouds, from `match_tiles`.
@@ -305,12 +302,11 @@ def compare_clouds(
         ign_altitude (str): Dimension of the real altitude in the IGN clouds.
         inrae_altitude (str): Dimension of the real altitude in the INRAE clouds.
         min_coverage (float): Share of the tile (0 to 1) below which a partial INRAE coverage is logged.
-        n_bands (int): Number of horizontal bands of the tile.
         trajectory_nodata (float): Value of the sensor dimensions for the IGN points without trajectory.
             Default: 0.
 
     Raises:
-        ValueError: If the tile and `n_bands` give a tile or a band too large for the position key.
+        ValueError: If the tile is too large for the position key.
         MissingInraeCloudError: If no INRAE cloud covers the IGN tile.
         KeyError: If a dimension is missing in a cloud.
 
@@ -318,35 +314,26 @@ def compare_clouds(
         CloudComparison: the differences IGN - INRAE of the paired points and the numbers of points.
     """
     tile, extent, coverage = match.tile, match.extent, match.coverage
-    if n_bands < 1:
-        raise ValueError(f"n_bands must be at least 1, got {n_bands}")
-    # The tile (in X) and each band (in Y) must fit in the bits of the position key
+    # Each compared area, inside the tile, must fit in the bits of the position key
     tile_width = extent[2] - extent[0]
-    if tile_width * 100 >= 2**_X_BITS or tile_width * 100 / n_bands >= 2**_Y_BITS - 1:
-        raise ValueError(
-            f"Tile of {tile_width} m in {n_bands} bands: the tile must be under {2**_X_BITS // 100} m and each band "
-            f"under {(2**_Y_BITS - 1) // 100} m, increase n_bands"
-        )
+    if tile_width * 100 >= 2**_Y_BITS:
+        raise ValueError(f"Tile of {tile_width} m: the tile must be under {2**_Y_BITS // 100} m")
     if coverage == 0:
         raise MissingInraeCloudError(f"No INRAE cloud covers the tile {tile} ({match.ign_file.name})")
     if coverage < min_coverage:
         logger.warning("The INRAE clouds cover only %.2f %% of the tile %s", coverage * 100, tile)
 
-    # Horizontal bands, read one after the other: the two whole clouds would not fit in memory.
-    # "+ 1": the north edge of the tile belongs to the last band.
-    xmin, ymin, xmax, ymax = (value * 100 for value in extent)
+    # Area of each INRAE cloud in the tile, read one after the other: the two whole clouds would not fit in memory
     areas = [tuple(int(v) for v in _to_cm(np.array(area))) for area in match.areas]
-    edges = np.linspace(ymin, ymax + 1, n_bands + 1).astype(int)
     paired = without_trajectory = 0
     duplicates = {"IGN": 0, "INRAE": 0}
     class_counts = {"IGN": np.zeros(256, np.int64), "INRAE": np.zeros(256, np.int64)}
     sensor = np.array([d.sensor for d in dimensions], dtype=bool)  # columns of the sensor position
     differences = []
-    for i, (low, high) in enumerate(zip(edges[:-1], edges[1:]), start=1):
-        logger.info("Tile %s: band %d/%d", tile, i, n_bands)
-        box = (xmin, int(low), xmax, int(high) - 1)  # bounds included
-        ign = read_points([match.ign_file], box, areas, ign_altitude, [(d.ign,) for d in dimensions])
-        inrae = read_points(match.inrae_files, box, areas, inrae_altitude, [d.inrae for d in dimensions])
+    for i, (inrae_file, area) in enumerate(zip(match.inrae_files, areas)):
+        logger.info("Tile %s: INRAE cloud %d/%d, %s", tile, i + 1, len(areas), inrae_file.name)
+        ign = read_points(match.ign_file, area, areas[:i], ign_altitude, [(d.ign,) for d in dimensions])
+        inrae = read_points(inrae_file, area, areas[:i], inrae_altitude, [d.inrae for d in dimensions])
         # Classes counted on all the points, paired or not
         class_counts["IGN"] += np.bincount(ign.classification, minlength=256)
         class_counts["INRAE"] += np.bincount(inrae.classification, minlength=256)
@@ -360,7 +347,7 @@ def compare_clouds(
         paired += len(in_ign)
         # float32 halves the memory, with a precision well below the differences measured
         differences.append((ign.values[in_ign] - inrae.values[in_inrae]).astype(np.float32))
-        del ign, inrae  # before reading the next band
+        del ign, inrae  # before reading the next area
 
     return CloudComparison(
         tile=tile,

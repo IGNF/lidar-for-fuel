@@ -1,4 +1,4 @@
-"""Non-regression on the tile 0513_6856 of the pilot area, too heavy for the repository (about 2 min).
+"""Non-regression on the tile 0513_6856 of the pilot area, too heavy for the repository (about 1.5 min).
 
 Set the environment variable LFF_COMPARE_DATA to the `HE_IGN_Galaxy` folder to run it.
 """

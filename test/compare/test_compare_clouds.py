@@ -346,16 +346,33 @@ def test_compare_clouds_uses_the_altitude_parameters(clouds):
     assert result.paired == 0
 
 
-@pytest.mark.parametrize("n_bands", [1, 3, 7])
-def test_compare_clouds_same_result_whatever_the_number_of_bands(clouds, n_bands):
-    reference = clouds.compare(**clouds.params)
+def test_compare_clouds_reads_the_tile_inrae_cloud_by_inrae_cloud(clouds, monkeypatch):
+    reads = []
+    read_points = compare_module.read_points
 
-    result = clouds.compare(**clouds.params | {"n_bands": n_bands})
+    def spy(path, area_cm, done_cm, *args):
+        reads.append((path.name, len(done_cm)))
+        return read_points(path, area_cm, done_cm, *args)
 
-    assert (result.paired, result.total("IGN"), result.total("INRAE")) == (clouds.n_points,) * 3
-    assert result.duplicates == reference.duplicates
-    for label, value in _EXPECTED_DIFFERENCES.items():
-        np.testing.assert_allclose(result.differences[label], value, atol=1e-6)
+    monkeypatch.setattr(compare_module, "read_points", spy)
+
+    result = clouds.compare(**clouds.params)
+
+    # The IGN cloud once per INRAE cloud, each INRAE cloud once
+    ign = clouds.ign_file.name
+    assert reads == [(ign, 0), ("north_preproc.laz", 0), (ign, 1), ("south_preproc.laz", 1)]
+    assert result.paired == result.total("IGN") == result.total("INRAE") == clouds.n_points
+
+
+def test_compare_clouds_compares_a_point_once_when_inrae_tiles_overlap(clouds):
+    south = clouds.preproc_inrae_dir / "south_preproc.laz"
+    (clouds.preproc_inrae_dir / "copy_preproc.laz").write_bytes(south.read_bytes())
+
+    result = clouds.compare(**clouds.params)
+
+    assert len(result.inrae_files) == 3
+    assert result.paired == result.total("IGN") == result.total("INRAE") == clouds.n_points
+    assert result.duplicates == {"IGN": 0, "INRAE": 0}
 
 
 def test_compare_clouds_uses_the_tile_width(clouds, edit_cloud):
@@ -371,9 +388,6 @@ def test_compare_clouds_uses_the_tile_width(clouds, edit_cloud):
     assert result.paired == result.total("IGN") == result.total("INRAE") > 0  # INRAE cropped to the 500 m tile
 
 
-@pytest.mark.parametrize("tile_width, n_bands", [(1000, 0), (2000, 1), (50_000, 100)])
-def test_compare_clouds_tile_or_band_too_large_raises(clouds, tile_width, n_bands):
-    params = clouds.params | {"tile_width": tile_width, "n_bands": n_bands}
-
-    with pytest.raises(ValueError, match="n_bands"):
-        clouds.compare(**params)
+def test_compare_clouds_tile_too_large_raises(clouds):
+    with pytest.raises(ValueError, match="under 1310 m"):
+        clouds.compare(**clouds.params | {"tile_width": 2000})
