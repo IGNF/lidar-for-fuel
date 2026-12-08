@@ -148,19 +148,25 @@ def read_points(
     for path in paths:
         with laspy.open(path) as reader:
             header = reader.header
+            # Before the Y test: a missing dimension is reported even if the cloud is skipped
             altitude_name = _find_dimension(header, (altitude,), path)
             names = [_find_dimension(header, accepted, path) for accepted in dimensions]
+            # Skip a cloud outside the box without decompressing it (1 cm margin for rounding)
             if header.y_max * 100 < ymin - 1 or header.y_min * 100 > ymax + 1:
                 continue
+            # By chunks, to limit the memory used
             for chunk in reader.chunk_iterator(_CHUNK_SIZE):
+                # Integer cm: the same position gives the same value in both clouds, whatever their LAS scale
                 x, y = _to_cm(np.asarray(chunk.x)), _to_cm(np.asarray(chunk.y))
                 inside = (x >= xmin) & (x <= xmax) & (y >= ymin) & (y <= ymax)
                 if not inside.any():
                     continue
-                z = _to_cm(_read_dimension(chunk, altitude_name)[inside]) + 1_000_000  # positive down to -10 km
-                # X and Y relative to the box fit in 17 bits each (1 km = 100 000 cm), Z in 24 bits
+                # + 10 km: the bit packing needs a positive altitude
+                z = _to_cm(_read_dimension(chunk, altitude_name)[inside]) + 1_000_000
+                # One int64 per position (X: 17 bits, Y: 17 bits, Z: 24 bits), so that pairing is a sort of integers
                 keys.append(((x[inside] - xmin) << 41) | ((y[inside] - ymin) << 24) | z)
                 classes.append(np.asarray(chunk.classification)[inside].astype(np.uint8))
+                # One column per entry of DIMENSIONS
                 values.append(np.column_stack([_read_dimension(chunk, name)[inside] for name in names]))
     if not keys:
         return Points(np.empty(0, np.int64), np.empty(0, np.uint8), np.empty((0, len(dimensions))))
@@ -178,15 +184,18 @@ def match_keys(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray, in
         tuple[np.ndarray, np.ndarray, int, int]: the paired indices in `a` and in `b`, then the number of
             ambiguous points in `a` and in `b`.
     """
+    # order_a and order_b map the sorted keys back to the points of each cloud
     order_a, order_b = np.argsort(a), np.argsort(b)
     sorted_a, sorted_b = a[order_a], b[order_b]
+    # A key repeated in either cloud cannot be paired with certainty: it is left out on both sides
     repeated = np.union1d(sorted_a[1:][np.diff(sorted_a) == 0], sorted_b[1:][np.diff(sorted_b) == 0])
     keep_a, keep_b = ~np.isin(sorted_a, repeated), ~np.isin(sorted_b, repeated)
     ambiguous_a, ambiguous_b = int((~keep_a).sum()), int((~keep_b).sum())
     sorted_a, order_a = sorted_a[keep_a], order_a[keep_a]
     sorted_b, order_b = sorted_b[keep_b], order_b[keep_b]
-    if len(sorted_b) == 0:
+    if len(sorted_b) == 0:  # searchsorted needs at least one key
         return order_a[:0], order_b, ambiguous_a, ambiguous_b
+    # Place of each key of a in sorted_b: the key is paired if sorted_b holds the same value there
     position = np.minimum(np.searchsorted(sorted_b, sorted_a), len(sorted_b) - 1)
     found = sorted_b[position] == sorted_a
     return order_a[found], order_b[position[found]], ambiguous_a, ambiguous_b
@@ -209,14 +218,18 @@ def compare_clouds(ign_file: Path, preproc_dir: Path, trajectory_nodata: float =
     Returns:
         CloudComparison: the differences IGN - INRAE of the paired points and the numbers of points.
     """
+    # Tile name: X of the west edge and Y of the north edge, in km
     extent = get_tile_extent(ign_file)
     tile = f"{extent[0] // 1000:04d}_{extent[3] // 1000:04d}"
+    # The INRAE tiles (500 m) are not aligned with the IGN ones: all those that touch the tile are read
     inrae_files, coverage = find_inrae_clouds(preproc_dir, extent)
     if coverage == 0:
         raise MissingInraeCloudError(f"No INRAE cloud covers the tile {tile} in {preproc_dir}")
     if coverage < MIN_COVERAGE:
         logger.warning("The INRAE clouds cover only %.2f %% of the tile %s", coverage * 100, tile)
 
+    # Horizontal bands, read one after the other: the two whole clouds would not fit in memory.
+    # "+ 1": the north edge of the tile belongs to the last band.
     xmin, ymin, xmax, ymax = (value * 100 for value in extent)
     edges = np.linspace(ymin, ymax + 1, _N_BANDS + 1).astype(int)
     paired = without_trajectory = 0
@@ -225,12 +238,13 @@ def compare_clouds(ign_file: Path, preproc_dir: Path, trajectory_nodata: float =
     differences = []
     for i, (low, high) in enumerate(zip(edges[:-1], edges[1:]), start=1):
         logger.info("Tile %s: band %d/%d", tile, i, _N_BANDS)
-        box = (xmin, int(low), xmax, int(high) - 1)
+        box = (xmin, int(low), xmax, int(high) - 1)  # bounds included
         ign = read_points([ign_file], box, _IGN_ALTITUDE, [(name,) for _, name, _ in DIMENSIONS])
         inrae = read_points(inrae_files, box, _INRAE_ALTITUDE, [names for _, _, names in DIMENSIONS])
+        # Classes counted on all the points, paired or not
         class_counts["IGN"] += np.bincount(ign.classification, minlength=256)
         class_counts["INRAE"] += np.bincount(inrae.classification, minlength=256)
-        # The statistics and the histograms leave out the NaN
+        # Points without trajectory: sensor set to NaN, left out of the statistics; h_abg stays compared
         unknown_sensor = (ign.values[:, _SENSOR_COLUMNS] == trajectory_nodata).all(axis=1)
         ign.values[unknown_sensor, _SENSOR_COLUMNS] = np.nan
         without_trajectory += int(unknown_sensor.sum())
@@ -238,6 +252,7 @@ def compare_clouds(ign_file: Path, preproc_dir: Path, trajectory_nodata: float =
         duplicates["IGN"] += ambiguous_ign
         duplicates["INRAE"] += ambiguous_inrae
         paired += len(in_ign)
+        # float32 halves the memory, with a precision well below the differences measured
         differences.append((ign.values[in_ign] - inrae.values[in_inrae]).astype(np.float32))
         del ign, inrae  # before reading the next band
 
