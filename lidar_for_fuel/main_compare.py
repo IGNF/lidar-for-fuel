@@ -15,6 +15,7 @@ from lidar_for_fuel.compare.compare_clouds import (
     MissingInraeCloudError,
     compare_clouds,
     dimensions_from_config,
+    match_tiles,
 )
 from lidar_for_fuel.compare.report_clouds import write_report
 
@@ -48,9 +49,9 @@ def main(config: DictConfig):
     inrae_dir = config.compare.inrae_dir
     if inrae_dir is None:
         raise ValueError("config.compare.inrae_dir is empty, please provide an input directory in the configuration")
-    ign_clouds_dir = Path(input_dir) / _IGN_CLOUDS_FOLDER
-    inrae_clouds_dir = Path(inrae_dir) / _INRAE_CLOUDS_FOLDER
-    for directory in (input_dir, ign_clouds_dir, inrae_dir, inrae_clouds_dir):
+    preproc_ign_dir = Path(input_dir) / _IGN_CLOUDS_FOLDER
+    preproc_inrae_dir = Path(inrae_dir) / _INRAE_CLOUDS_FOLDER
+    for directory in (input_dir, preproc_ign_dir, inrae_dir, preproc_inrae_dir):
         if not os.path.isdir(directory):
             raise FileNotFoundError(f"The input directory ({directory}) doesn't exist.")
 
@@ -61,37 +62,39 @@ def main(config: DictConfig):
     clouds = config.compare.clouds
     dimensions = dimensions_from_config(clouds.dimensions)
 
-    def main_on_one_tile(filename):
-        logger.info("Processing tile : %s", os.path.splitext(filename)[0])
-        result = compare_clouds(
-            ign_file=ign_clouds_dir / filename,
-            preproc_dir=inrae_clouds_dir,
-            dimensions=dimensions,
-            ign_altitude=clouds.ign_altitude,
-            inrae_altitude=clouds.inrae_altitude,
-            min_coverage=clouds.min_coverage,
-            tile_width=config.tile_geometry.tile_width,
-            n_bands=clouds.n_bands,
-            trajectory_nodata=config.preprocessing.trajectory.nodata,
-        )
+    # Headers only: which INRAE clouds touch each IGN tile
+    filenames = [config.io.input_filename] if config.io.input_filename else None
+    matches = match_tiles(
+        preproc_ign_dir, preproc_inrae_dir, config.tile_geometry.tile_width, clouds.min_inrae_share, filenames
+    )
+    if not matches:
+        logger.warning("No *.laz file in the input directory (%s): nothing to process", preproc_ign_dir)
+
+    for match in matches:
+        logger.info("Processing tile : %s", match.ign_file.stem)
+        try:
+            result = compare_clouds(
+                match,
+                dimensions=dimensions,
+                ign_altitude=clouds.ign_altitude,
+                inrae_altitude=clouds.inrae_altitude,
+                min_coverage=clouds.min_coverage,
+                n_bands=clouds.n_bands,
+                trajectory_nodata=config.preprocessing.trajectory.nodata,
+            )
+        except MissingInraeCloudError as error:
+            if filenames:  # the only tile asked for
+                raise
+            logger.warning("%s: tile skipped", error)
+            continue
         report = write_report(
-            result, Path(output_dir), min_coverage=clouds.min_coverage, outlier_class=clouds.outlier_class
+            result,
+            Path(output_dir),
+            min_coverage=clouds.min_coverage,
+            min_inrae_share=clouds.min_inrae_share,
+            outlier_class=clouds.outlier_class,
         )
         logger.info("Report written: %s", report)
-
-    if config.io.input_filename:
-        main_on_one_tile(config.io.input_filename)
-    else:
-        files = sorted(
-            file for file in os.listdir(ign_clouds_dir) if file.endswith(".laz") and not file.endswith(".copc.laz")
-        )
-        if not files:
-            logger.warning("No *.laz file in the input directory (%s): nothing to process", ign_clouds_dir)
-        for file in files:
-            try:
-                main_on_one_tile(file)
-            except MissingInraeCloudError as error:
-                logger.warning("%s: tile skipped", error)
 
 
 if __name__ == "__main__":

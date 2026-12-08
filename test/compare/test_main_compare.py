@@ -42,7 +42,9 @@ def second_tile(clouds, write_cloud):
 
 def test_main_compare_processes_the_tiles_of_a_folder(clouds, second_tile, write_cloud, caplog):
     extra = {name: np.ones(2) for name in ("Easting", "Northing", "Elevation")} | {"Zref": np.array([300, 301])}
-    write_cloud(clouds.preproc_dir / "east_preproc.laz", [516100, 516900], [6855100, 6855900], [1, 1], [5, 5], extra)
+    write_cloud(
+        clouds.preproc_inrae_dir / "east_preproc.laz", [516100, 516900], [6855100, 6855900], [1, 1], [5, 5], extra
+    )
     for path in list((clouds.ign_dir / "preprocessed").iterdir()):
         shutil.copy(path, path.with_suffix(".copc.laz"))
 
@@ -150,7 +152,7 @@ def test_main_compare_missing_directory_raises(clouds, key, folder):
 
 
 def test_main_compare_missing_preproc_directory_raises(clouds):
-    shutil.rmtree(clouds.preproc_dir)
+    shutil.rmtree(clouds.preproc_inrae_dir)
 
-    with pytest.raises(FileNotFoundError, match=rf"directory \({clouds.preproc_dir}\) doesn't exist.$"):
+    with pytest.raises(FileNotFoundError, match=rf"directory \({clouds.preproc_inrae_dir}\) doesn't exist.$"):
         _run(clouds)

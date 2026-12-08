@@ -65,13 +65,16 @@ def plot_histograms(result: CloudComparison, path: Path) -> None:
     fig.savefig(path, dpi=130)
 
 
-def write_report(result: CloudComparison, output_dir: Path, min_coverage: float, outlier_class: int) -> Path:
+def write_report(
+    result: CloudComparison, output_dir: Path, min_coverage: float, min_inrae_share: float, outlier_class: int
+) -> Path:
     """Write the report of a tile and its figure in `output_dir/<tile>/`.
 
     Args:
         result (CloudComparison): Result of the comparison.
         output_dir (Path): Output directory.
         min_coverage (float): Share of the tile (0 to 1) below which the report warns of a partial INRAE coverage.
+        min_inrae_share (float): Share of the tile (0 to 1) under which an INRAE cloud was left out.
         outlier_class (int): Class that must be present in both clouds; the report says on which side it is missing.
 
     Returns:
@@ -88,11 +91,17 @@ def write_report(result: CloudComparison, output_dir: Path, min_coverage: float,
         f"# Étape 1 : nuages prétraités — dalle {result.tile}",
         "",
         f"- Produit le {datetime.now():%Y-%m-%d %H:%M:%S}",
-        f"- Emprise comparée : X {xmin} → {xmax}, Y {ymin} → {ymax}",
+        f"- Dalle IGN : X {xmin} → {xmax}, Y {ymin} → {ymax}",
+        f"- Part de la dalle comparée : {_format_percent(result.coverage, 1)}, couverte par les dalles INRAE gardées",
         f"- Nuage IGN : `{result.ign_file}`",
         f"- Nuages INRAE : {len(result.inrae_files)} dalles de `{result.inrae_files[0].parent}`",
-        "",
     ]
+    if result.left_out:
+        lines.append(
+            f"- Dalles INRAE écartées, chacune sous {_format_number(100 * min_inrae_share)} % de la dalle : "
+            + ", ".join(f"`{path.name}`" for path in result.left_out)
+        )
+    lines.append("")
     if result.coverage < min_coverage:
         covered = _format_percent(result.coverage, 1)
         lines += [f"> **Attention :** les dalles INRAE ne couvrent que {covered} de la dalle IGN.", ""]
@@ -101,7 +110,7 @@ def write_report(result: CloudComparison, output_dir: Path, min_coverage: float,
         "",
         "| Indicateur | IGN | INRAE |",
         "|---|---|---|",
-        f"| Points dans la dalle | {n_ign} | {n_inrae} |",
+        f"| Points dans la partie comparée | {n_ign} | {n_inrae} |",
         f"| Points appariés | {result.paired} ({_format_percent(result.paired, n_ign)}) "
         f"| {result.paired} ({_format_percent(result.paired, n_inrae)}) |",
         f"| Points non appariés | {result.unpaired('IGN')} | {result.unpaired('INRAE')} |",
@@ -122,7 +131,7 @@ def write_report(result: CloudComparison, output_dir: Path, min_coverage: float,
         s = compute_statistics(result.differences[dimension.label])
         lines.append(
             f"| {dimension.label} | {dimension.ign} (IGN) − {' ou '.join(dimension.inrae)} (INRAE) | {s['n']} "
-            f"| {_format_number(s['bias'], signed=True)} | {_format_number(s['mae'])} | {_format_number(s['rmse'])} "
+            f"| {_format_number(s['biais'], signed=True)} | {_format_number(s['mae'])} | {_format_number(s['rmse'])} "
             f"| {_format_number(s['p1'], signed=True)} | {_format_number(s['p99'], signed=True)} |"
         )
     lines += [

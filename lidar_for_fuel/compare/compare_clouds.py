@@ -69,8 +69,9 @@ class CloudComparison:
     extent: tuple[int, int, int, int]  # xmin, ymin, xmax, ymax (m)
     ign_file: Path
     inrae_files: list[Path]
+    left_out: list[Path]  # INRAE clouds that touch the tile but were not read (see TileMatch)
     dimensions: list[Dimension]
-    coverage: float  # share of the IGN tile covered by the INRAE tiles
+    coverage: float  # share of the IGN tile covered by the kept INRAE tiles: the compared area
     paired: int
     without_trajectory: int  # IGN points whose sensor position is unknown
     duplicates: dict[str, int]
@@ -105,25 +106,86 @@ def get_tile_extent(ign_file: Path, tile_width: int) -> tuple[int, int, int, int
     return xmin, ymax - tile_width, xmin + tile_width, ymax
 
 
-def find_inrae_clouds(preproc_dir: Path, extent: tuple[int, int, int, int]) -> tuple[list[Path], float]:
-    """Find the INRAE clouds that touch an extent.
+def _footprint(path: Path) -> shapely.Polygon:
+    """Extent of a cloud, from its header only."""
+    with laspy.open(path) as reader:
+        return shapely.box(*reader.header.mins[:2], *reader.header.maxs[:2])
+
+
+@dataclass
+class TileMatch:
+    """IGN tile and the INRAE clouds kept for it."""
+
+    tile: str  # X of the west edge and Y of the north edge, in km
+    extent: tuple[int, int, int, int]  # xmin, ymin, xmax, ymax (m)
+    ign_file: Path
+    inrae_files: list[Path]
+    areas: list[tuple[float, float, float, float]]  # part of the tile in each kept INRAE cloud: the compared area
+    coverage: float  # share of the IGN tile covered by the kept INRAE clouds (0 to 1)
+    left_out: list[Path]  # INRAE clouds that touch the tile, but cover less than min_inrae_share of it
+
+
+def match_tiles(
+    preproc_ign_dir: Path,
+    preproc_inrae_dir: Path,
+    tile_width: int,
+    min_inrae_share: float,
+    filenames: list[str] | None = None,
+) -> list[TileMatch]:
+    """Pair each IGN tile with the INRAE clouds that cover it, by reading only the headers of the clouds.
+
+    The headers of the INRAE clouds are read once for all the IGN tiles. The INRAE tiles are not aligned with the
+    IGN ones (500 m, shifted): an IGN tile is covered by 4 of them, and touched on its edges by a few more, kept
+    only if they cover at least `min_inrae_share` of the tile. The parts of the tile in the clouds left out are not
+    compared.
 
     Args:
-        preproc_dir (Path): `preproc/` folder of the INRAE run.
-        extent (tuple[int, int, int, int]): xmin, ymin, xmax, ymax (m).
+        preproc_ign_dir (Path): Folder of the preprocessed IGN clouds.
+        preproc_inrae_dir (Path): Folder of the preprocessed INRAE clouds (`*_preproc.laz`).
+        tile_width (int): Width of the IGN tiles in meters (config.tile_geometry.tile_width).
+        min_inrae_share (float): Share of the IGN tile (0 to 1) that an INRAE cloud must cover to be kept.
+        filenames (list[str] | None): IGN clouds to pair. Default: all the `.laz` files of `preproc_ign_dir`,
+            without the `.copc.laz` copies.
+
+    Raises:
+        ValueError: If the points of an IGN cloud do not all belong to the same tile.
 
     Returns:
-        tuple[list[Path], float]: the clouds and the share of the extent they cover (0 to 1).
+        list[TileMatch]: one item per IGN cloud, in the order of `filenames`. `inrae_files` is empty for an IGN
+            tile that no INRAE cloud covers enough.
     """
-    tile = shapely.box(*extent)
-    files, footprints = [], []
-    for path in sorted(preproc_dir.glob("*_preproc.laz")):  # leaves out the .copc.laz copies
-        with laspy.open(path) as reader:
-            footprint = shapely.box(*reader.header.mins[:2], *reader.header.maxs[:2])
-        if footprint.intersects(tile):
-            files.append(path)
-            footprints.append(footprint.intersection(tile))
-    return files, shapely.union_all(footprints).area / tile.area
+    inrae_files = sorted(preproc_inrae_dir.glob("*_preproc.laz"))  # leaves out the .copc.laz copies
+    footprints = [_footprint(path) for path in inrae_files]
+    tree = shapely.STRtree(footprints)  # spatial index: finds the INRAE clouds of a tile without testing them all
+    if filenames is None:
+        filenames = sorted(path.name for path in preproc_ign_dir.glob("*.laz") if not path.name.endswith(".copc.laz"))
+    matches = []
+    for filename in filenames:
+        ign_file = preproc_ign_dir / filename
+        extent = get_tile_extent(ign_file, tile_width)
+        box = shapely.box(*extent)
+        parts = {i: footprints[i].intersection(box) for i in sorted(tree.query(box, predicate="intersects"))}
+        # The thin strips on the edges of the tile are left out: their clouds would be read for very few points
+        kept = [i for i, part in parts.items() if part.area / box.area >= min_inrae_share]
+        match = TileMatch(
+            tile=f"{extent[0] // 1000:04d}_{extent[3] // 1000:04d}",
+            extent=extent,
+            ign_file=ign_file,
+            inrae_files=[inrae_files[i] for i in kept],
+            areas=[parts[i].bounds for i in kept],
+            coverage=shapely.union_all([parts[i] for i in kept]).area / box.area,
+            left_out=[inrae_files[i] for i in parts if i not in kept],
+        )
+        if match.left_out:
+            logger.info(
+                "Tile %s: %d INRAE clouds kept, %d left out (each under %.0f %% of the tile)",
+                match.tile,
+                len(kept),
+                len(match.left_out),
+                min_inrae_share * 100,
+            )
+        matches.append(match)
+    return matches
 
 
 def _find_dimension(header: laspy.LasHeader, names: tuple[str, ...], path: Path) -> str:
@@ -144,13 +206,19 @@ def _to_cm(values: np.ndarray) -> np.ndarray:
 
 
 def read_points(
-    paths: list[Path], box_cm: tuple[int, int, int, int], altitude: str, dimensions: list[tuple[str, ...]]
+    paths: list[Path],
+    box_cm: tuple[int, int, int, int],
+    areas_cm: list[tuple[int, int, int, int]],
+    altitude: str,
+    dimensions: list[tuple[str, ...]],
 ) -> Points:
-    """Read the points of a box, chunk by chunk.
+    """Read the points of a box that are in one of the compared areas, chunk by chunk.
 
     Args:
         paths (list[Path]): Clouds to read.
         box_cm (tuple[int, int, int, int]): xmin, ymin, xmax, ymax of the box (cm), bounds included.
+        areas_cm (list[tuple[int, int, int, int]]): xmin, ymin, xmax, ymax of the compared areas (cm), bounds
+            included.
         altitude (str): Dimension of the real altitude.
         dimensions (list[tuple[str, ...]]): Accepted names of each dimension to read.
 
@@ -176,6 +244,8 @@ def read_points(
                 # Integer cm: the same position gives the same value in both clouds, whatever their LAS scale
                 x, y = _to_cm(np.asarray(chunk.x)), _to_cm(np.asarray(chunk.y))
                 inside = (x >= xmin) & (x <= xmax) & (y >= ymin) & (y <= ymax)
+                # Only the compared areas: the strips of the INRAE clouds left out are not compared
+                inside &= np.logical_or.reduce([(x >= a) & (x <= c) & (y >= b) & (y <= d) for a, b, c, d in areas_cm])
                 if not inside.any():
                     continue
                 # + 10 km: the bit packing needs a positive altitude
@@ -219,61 +289,53 @@ def match_keys(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray, in
 
 
 def compare_clouds(
-    ign_file: Path,
-    preproc_dir: Path,
+    match: TileMatch,
     dimensions: list[Dimension],
     ign_altitude: str,
     inrae_altitude: str,
     min_coverage: float,
-    tile_width: int,
     n_bands: int,
     trajectory_nodata: float = 0,
 ) -> CloudComparison:
     """Compare a preprocessed IGN cloud with the INRAE clouds, on the extent of the IGN tile.
 
     Args:
-        ign_file (Path): Preprocessed IGN cloud.
-        preproc_dir (Path): `preproc/` folder of the INRAE run.
+        match (TileMatch): IGN tile and its INRAE clouds, from `match_tiles`.
         dimensions (list[Dimension]): Dimensions to compare (config.compare.clouds.dimensions).
-        ign_altitude (str): Dimension of the real altitude in the IGN clouds, used to pair the points.
-        inrae_altitude (str): Dimension of the real altitude in the INRAE clouds, used to pair the points.
+        ign_altitude (str): Dimension of the real altitude in the IGN clouds.
+        inrae_altitude (str): Dimension of the real altitude in the INRAE clouds.
         min_coverage (float): Share of the tile (0 to 1) below which a partial INRAE coverage is logged.
-        tile_width (int): Tile width in meters (config.tile_geometry.tile_width).
-        n_bands (int): Number of horizontal bands of the tile, read one after the other: more bands use less
-            memory, but read the clouds more times.
-        trajectory_nodata (float): Value of the sensor dimensions for the IGN points without trajectory
-            (config.preprocessing.trajectory.nodata). Default: 0.
+        n_bands (int): Number of horizontal bands of the tile.
+        trajectory_nodata (float): Value of the sensor dimensions for the IGN points without trajectory.
+            Default: 0.
 
     Raises:
-        ValueError: If the points of the IGN cloud do not all belong to the same tile, or if `tile_width` and
-            `n_bands` give a tile or a band too large for the position key.
+        ValueError: If the tile and `n_bands` give a tile or a band too large for the position key.
         MissingInraeCloudError: If no INRAE cloud covers the IGN tile.
         KeyError: If a dimension is missing in a cloud.
 
     Returns:
         CloudComparison: the differences IGN - INRAE of the paired points and the numbers of points.
     """
-    # Tile name: X of the west edge and Y of the north edge, in km
+    tile, extent, coverage = match.tile, match.extent, match.coverage
     if n_bands < 1:
         raise ValueError(f"n_bands must be at least 1, got {n_bands}")
     # The tile (in X) and each band (in Y) must fit in the bits of the position key
+    tile_width = extent[2] - extent[0]
     if tile_width * 100 >= 2**_X_BITS or tile_width * 100 / n_bands >= 2**_Y_BITS - 1:
         raise ValueError(
             f"Tile of {tile_width} m in {n_bands} bands: the tile must be under {2**_X_BITS // 100} m and each band "
             f"under {(2**_Y_BITS - 1) // 100} m, increase n_bands"
         )
-    extent = get_tile_extent(ign_file, tile_width)
-    tile = f"{extent[0] // 1000:04d}_{extent[3] // 1000:04d}"
-    # The INRAE tiles (500 m) are not aligned with the IGN ones: all those that touch the tile are read
-    inrae_files, coverage = find_inrae_clouds(preproc_dir, extent)
     if coverage == 0:
-        raise MissingInraeCloudError(f"No INRAE cloud covers the tile {tile} in {preproc_dir}")
+        raise MissingInraeCloudError(f"No INRAE cloud covers the tile {tile} ({match.ign_file.name})")
     if coverage < min_coverage:
         logger.warning("The INRAE clouds cover only %.2f %% of the tile %s", coverage * 100, tile)
 
     # Horizontal bands, read one after the other: the two whole clouds would not fit in memory.
     # "+ 1": the north edge of the tile belongs to the last band.
     xmin, ymin, xmax, ymax = (value * 100 for value in extent)
+    areas = [tuple(int(v) for v in _to_cm(np.array(area))) for area in match.areas]
     edges = np.linspace(ymin, ymax + 1, n_bands + 1).astype(int)
     paired = without_trajectory = 0
     duplicates = {"IGN": 0, "INRAE": 0}
@@ -283,8 +345,8 @@ def compare_clouds(
     for i, (low, high) in enumerate(zip(edges[:-1], edges[1:]), start=1):
         logger.info("Tile %s: band %d/%d", tile, i, n_bands)
         box = (xmin, int(low), xmax, int(high) - 1)  # bounds included
-        ign = read_points([ign_file], box, ign_altitude, [(d.ign,) for d in dimensions])
-        inrae = read_points(inrae_files, box, inrae_altitude, [d.inrae for d in dimensions])
+        ign = read_points([match.ign_file], box, areas, ign_altitude, [(d.ign,) for d in dimensions])
+        inrae = read_points(match.inrae_files, box, areas, inrae_altitude, [d.inrae for d in dimensions])
         # Classes counted on all the points, paired or not
         class_counts["IGN"] += np.bincount(ign.classification, minlength=256)
         class_counts["INRAE"] += np.bincount(inrae.classification, minlength=256)
@@ -303,8 +365,9 @@ def compare_clouds(
     return CloudComparison(
         tile=tile,
         extent=extent,
-        ign_file=ign_file,
-        inrae_files=inrae_files,
+        ign_file=match.ign_file,
+        inrae_files=match.inrae_files,
+        left_out=match.left_out,
         dimensions=dimensions,
         coverage=coverage,
         paired=paired,
@@ -324,16 +387,16 @@ def compute_statistics(difference: np.ndarray) -> dict[str, float]:
         difference (np.ndarray): Differences IGN - INRAE.
 
     Returns:
-        dict[str, float]: number of values `n`, `bias`, `mae`, `rmse` and 1st and 99th percentiles `p1` and `p99`.
+        dict[str, float]: number of values `n`, `biais`, `mae`, `rmse` and 1st and 99th percentiles `p1` and `p99`.
             All but `n` are NaN without any finite value.
     """
     d = difference[np.isfinite(difference)]
     if len(d) == 0:
-        return {"n": 0, **dict.fromkeys(("bias", "mae", "rmse", "p1", "p99"), float("nan"))}
+        return {"n": 0, **dict.fromkeys(("biais", "mae", "rmse", "p1", "p99"), float("nan"))}
     p1, p99 = np.percentile(d, [1, 99])
     return {
         "n": len(d),
-        "bias": float(d.mean(dtype=np.float64)),
+        "biais": float(d.mean(dtype=np.float64)),
         "mae": float(np.abs(d).mean(dtype=np.float64)),
         "rmse": float(np.sqrt(np.square(d).mean(dtype=np.float64))),
         "p1": float(p1),

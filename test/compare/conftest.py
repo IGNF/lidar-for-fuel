@@ -8,7 +8,11 @@ import numpy as np
 import pytest
 from hydra import compose, initialize
 
-from lidar_for_fuel.compare.compare_clouds import dimensions_from_config
+from lidar_for_fuel.compare.compare_clouds import (
+    compare_clouds,
+    dimensions_from_config,
+    match_tiles,
+)
 
 TILE = "0513_6856"  # X 513000 -> 514000, Y 6855000 -> 6856000
 IGN_NAME = f"Semis_2024_{TILE}_LA93_IGN69.laz"
@@ -30,7 +34,7 @@ def _write_cloud(path: Path, x, y, z, classes, extra: dict) -> Path:
 
 @pytest.fixture
 def clouds_parameters() -> tuple[dict, dict]:
-    """Parameters of compare_clouds and of write_report, from config.compare.clouds of configs/config.yaml."""
+    """Parameters of match_tiles and compare_clouds, and of write_report, from configs/config.yaml."""
     with initialize(config_path="../../configs", version_base="1.2"):
         config = compose(config_name="config")
     clouds = config.compare.clouds
@@ -40,9 +44,15 @@ def clouds_parameters() -> tuple[dict, dict]:
         "inrae_altitude": clouds.inrae_altitude,
         "min_coverage": clouds.min_coverage,
         "tile_width": config.tile_geometry.tile_width,
+        "min_inrae_share": clouds.min_inrae_share,
         "n_bands": clouds.n_bands,
     }
-    return compare, {"min_coverage": clouds.min_coverage, "outlier_class": clouds.outlier_class}
+    report = {
+        "min_coverage": clouds.min_coverage,
+        "min_inrae_share": clouds.min_inrae_share,
+        "outlier_class": clouds.outlier_class,
+    }
+    return compare, report
 
 
 @pytest.fixture
@@ -84,7 +94,15 @@ def clouds(tmp_path, clouds_parameters):
             extra | {"Zref": np.append(altitude[part], [300] * 3)},
         )
     params, report_params = clouds_parameters
+    preproc_ign_dir, preproc_inrae_dir = ign_dir / "preprocessed", inrae_dir / "preproc"
+
+    def compare(tile_width, min_inrae_share, **compare_params):
+        """match_tiles on the IGN tile, then compare_clouds."""
+        [match] = match_tiles(preproc_ign_dir, preproc_inrae_dir, tile_width, min_inrae_share, [IGN_NAME])
+        return compare_clouds(match, **compare_params)
+
     return SimpleNamespace(
+        compare=compare,
         params=params,
         report_params=report_params,
         tile=TILE,
@@ -92,7 +110,8 @@ def clouds(tmp_path, clouds_parameters):
         ign_dir=ign_dir,
         ign_file=ign_file,
         inrae_dir=inrae_dir,
-        preproc_dir=inrae_dir / "preproc",
+        preproc_ign_dir=preproc_ign_dir,
+        preproc_inrae_dir=preproc_inrae_dir,
         output_dir=tmp_path / "out",
     )
 

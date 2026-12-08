@@ -1,4 +1,4 @@
-"""Non-regression on the tile 0513_6856 of the pilot area, too heavy for the repository (about 4 min).
+"""Non-regression on the tile 0513_6856 of the pilot area, too heavy for the repository (about 2 min).
 
 Set the environment variable LFF_COMPARE_DATA to the `HE_IGN_Galaxy` folder to run it.
 """
@@ -8,7 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from lidar_for_fuel.compare.compare_clouds import compare_clouds, compute_statistics
+from lidar_for_fuel.compare.compare_clouds import (
+    compare_clouds,
+    compute_statistics,
+    match_tiles,
+)
 from lidar_for_fuel.compare.report_clouds import write_report
 
 _DATA = os.environ.get("LFF_COMPARE_DATA")
@@ -17,20 +21,24 @@ _DATA = os.environ.get("LFF_COMPARE_DATA")
 @pytest.mark.skipif(not _DATA, reason="LFF_COMPARE_DATA is not set")
 def test_compare_clouds_real_tile(tmp_path, clouds_parameters):
     params, report_params = clouds_parameters
-    result = compare_clouds(
-        Path(_DATA) / "lidarexpress/novembre/preprocessed/Semis_2024_0513_6856_LA93_IGN69.laz",
+    tile_width, min_inrae_share = params.pop("tile_width"), params.pop("min_inrae_share")
+    [match] = match_tiles(
+        Path(_DATA) / "lidarexpress/novembre/preprocessed",
         Path(_DATA) / "R/2026-10-05_lffr_real-traj_lidarhd-mnt/preproc",
-        **params,
+        tile_width,
+        min_inrae_share,
+        ["Semis_2024_0513_6856_LA93_IGN69.laz"],
     )
+    result = compare_clouds(match, **params)
 
-    assert (result.total("IGN"), result.total("INRAE"), result.paired) == (42_154_899, 42_159_914, 42_153_749)
-    assert len(result.inrae_files) == 9
-    assert (result.class_counts["IGN"][18], result.class_counts["INRAE"][18]) == (3_203, 4_392)
+    assert (result.total("IGN"), result.total("INRAE"), result.paired) == (42_038_996, 42_043_683, 42_037_846)
+    assert (len(result.inrae_files), len(result.left_out)) == (4, 5)
+    assert (result.class_counts["IGN"][18], result.class_counts["INRAE"][18]) == (3_137, 4_295)
     expected_mae = {"X capteur": 0.103, "Y capteur": 1.28e-4, "Z capteur": 8.67e-5, "Z normalisé": 3.93e-3}
     for label, mae in expected_mae.items():
         assert compute_statistics(result.differences[label])["mae"] == pytest.approx(mae, rel=0.01), label
 
     text = write_report(result, tmp_path, **report_params).read_text(encoding="utf-8")
-    assert "| Points dans la dalle | 42154899 | 42159914 |" in text
-    assert "9 dalles" in text
+    assert "| Points dans la partie comparée | 42038996 | 42043683 |" in text
+    assert "4 dalles" in text
     assert "Classe 18 : présente dans les deux nuages." in text

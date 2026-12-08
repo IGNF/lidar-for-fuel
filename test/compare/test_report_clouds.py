@@ -4,12 +4,12 @@ import numpy as np
 import pytest
 from matplotlib.figure import Figure
 
-from lidar_for_fuel.compare.compare_clouds import Dimension, compare_clouds
+from lidar_for_fuel.compare.compare_clouds import Dimension
 from lidar_for_fuel.compare.report_clouds import plot_histograms, write_report
 
 
 def _report(clouds):
-    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
+    result = clouds.compare(**clouds.params)
     return write_report(result, clouds.output_dir, **clouds.report_params).read_text(encoding="utf-8")
 
 
@@ -27,6 +27,19 @@ def test_write_report(clouds):
     assert "| 18 | 10 | 10 | +0 |" in text
     assert "Classe 18 : présente dans les deux nuages." in text
     assert "Attention" not in text
+    assert re.search(r"- Part de la dalle comparée : 99,9\d\d %, couverte par les dalles INRAE gardées", text)
+    assert "écartées" not in text
+
+
+def test_write_report_lists_the_inrae_clouds_left_out(clouds, write_cloud):
+    extra = {name: np.ones(2) for name in ("Easting", "Northing", "Elevation")} | {"Zref": np.array([300, 301])}
+    write_cloud(
+        clouds.preproc_inrae_dir / "strip_preproc.laz", [513000, 514000], [6855995, 6856000], [1, 1], [5, 5], extra
+    )
+
+    text = _report(clouds)
+
+    assert "- Dalles INRAE écartées, chacune sous 20 % de la dalle : `strip_preproc.laz`" in text
 
 
 def test_write_report_different_counts(clouds, edit_cloud):
@@ -45,11 +58,11 @@ def test_write_report_different_counts(clouds, edit_cloud):
         las.classification = classes
 
     edit_cloud(clouds.ign_file, edit_ign)
-    edit_cloud(clouds.preproc_dir / "north_preproc.laz", add_class_6)
+    edit_cloud(clouds.preproc_inrae_dir / "north_preproc.laz", add_class_6)
 
     lines = _report(clouds).splitlines()
 
-    assert "| Points dans la dalle | 1995 | 2000 |" in lines
+    assert "| Points dans la partie comparée | 1995 | 2000 |" in lines
     assert "| Points appariés | 1992 (99,850 %) | 1992 (99,600 %) |" in lines
     assert "| Points non appariés | 1 | 7 |" in lines
     assert "| Points en double, non appariés | 2 | 1 |" in lines
@@ -69,7 +82,7 @@ def test_write_report_statistics(clouds, edit_cloud):
 
 
 def test_plot_histograms(clouds, monkeypatch, tmp_path):
-    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
+    result = clouds.compare(**clouds.params)
     centers = [0.1, -0.2, 0.3, 0.5]
     for dimension, center in zip(result.dimensions, centers):
         # 0.5 % of the differences are far from the others
@@ -93,7 +106,7 @@ def test_plot_histograms(clouds, monkeypatch, tmp_path):
 
 
 def test_write_report_partial_coverage(clouds):
-    (clouds.preproc_dir / "north_preproc.laz").unlink()
+    (clouds.preproc_inrae_dir / "north_preproc.laz").unlink()
 
     text = _report(clouds)
 
@@ -122,7 +135,7 @@ def test_write_report_says_where_class_18_is_missing(clouds, edit_cloud, missing
     if "IGN" in missing:
         edit_cloud(clouds.ign_file, remove_class_18)
     if "INRAE" in missing:
-        for path in clouds.preproc_dir.iterdir():
+        for path in clouds.preproc_inrae_dir.iterdir():
             edit_cloud(path, remove_class_18)
 
     assert f"Classe 18 : **absente** côté {' et '.join(missing)}." in _report(clouds)
@@ -130,7 +143,7 @@ def test_write_report_says_where_class_18_is_missing(clouds, edit_cloud, missing
 
 def test_plot_histograms_odd_number_of_dimensions(clouds, monkeypatch, tmp_path):
     params = clouds.params | {"dimensions": clouds.params["dimensions"][:3]}
-    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **params)
+    result = clouds.compare(**params)
     figures = []
     monkeypatch.setattr(Figure, "savefig", lambda self, *args, **kwargs: figures.append(self))
 
@@ -145,9 +158,11 @@ def test_plot_histograms_odd_number_of_dimensions(clouds, monkeypatch, tmp_path)
 
 def test_write_report_uses_the_parameters(clouds):
     params = clouds.params | {"dimensions": [Dimension("Hauteur", "h_abg", ("Z",))]}
-    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **params)
+    result = clouds.compare(**params)
 
-    text = write_report(result, clouds.output_dir, min_coverage=1.01, outlier_class=5).read_text(encoding="utf-8")
+    text = write_report(result, clouds.output_dir, min_coverage=1.01, min_inrae_share=0.2, outlier_class=5).read_text(
+        encoding="utf-8"
+    )
 
     assert "| Hauteur | h_abg (IGN) − Z (INRAE) | 2000 | +0,5 |" in text
     assert "| X capteur" not in text
