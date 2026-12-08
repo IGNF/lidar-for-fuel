@@ -23,6 +23,7 @@ def test_write_report(clouds):
     ]
     assert f"](histogrammes_nuages_{clouds.tile}.png)" in text
     assert "| Points appariés | 2000 (100,000 %) | 2000 (100,000 %) |" in text
+    assert "| Dimension | Calcul | n | Biais | MAE | RMSE |" in text
     assert "| Z capteur | Z_sensor (IGN) − Elevation ou Z_sensor (INRAE) | 2000 | -0,2 | 0,2 | 0,2 |" in text
     assert "| 18 | 10 | 10 | +0 |" in text
     assert "Classe 18 : présente dans les deux nuages." in text
@@ -77,7 +78,7 @@ def test_write_report_statistics(clouds, edit_cloud):
 
     edit_cloud(clouds.ign_file, spread_heights)
 
-    row = "| Z normalisé | h_abg (IGN) − Z (INRAE) | 2000 | +0,5995 | 0,6797 | 0,8323 | -0,38 | +1,579 |"
+    row = "| Z normalisé | h_abg (IGN) − Z (INRAE) | 2000 | +0,5995 | 0,6797 | 0,8323 |"
     assert row in _report(clouds).splitlines()
 
 
@@ -123,7 +124,7 @@ def test_write_report_points_without_trajectory(clouds, edit_cloud):
     text = _report(clouds)
 
     assert "| Points sans trajectoire | 2000 | — |" in text
-    assert "| X capteur | X_sensor (IGN) − Easting ou X_sensor (INRAE) | 0 | — | — | — | — | — |" in text
+    assert "| X capteur | X_sensor (IGN) − Easting ou X_sensor (INRAE) | 0 | — | — | — |" in text
     assert "| Z normalisé | h_abg (IGN) − Z (INRAE) | 2000 | +0,5 |" in text
 
 

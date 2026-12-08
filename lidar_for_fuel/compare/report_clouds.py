@@ -124,15 +124,14 @@ def write_report(
         "",
         "## Différences IGN − INRAE sur les points appariés (m)",
         "",
-        "| Dimension | Calcul | n | Biais | MAE | RMSE | p1 | p99 |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Dimension | Calcul | n | Biais | MAE | RMSE |",
+        "|---|---|---|---|---|---|",
     ]
     for dimension in result.dimensions:
         s = compute_statistics(result.differences[dimension.label])
         lines.append(
             f"| {dimension.label} | {dimension.ign} (IGN) − {' ou '.join(dimension.inrae)} (INRAE) | {s['n']} "
-            f"| {_format_number(s['biais'], signed=True)} | {_format_number(s['mae'])} | {_format_number(s['rmse'])} "
-            f"| {_format_number(s['p1'], signed=True)} | {_format_number(s['p99'], signed=True)} |"
+            f"| {_format_number(s['biais'], signed=True)} | {_format_number(s['mae'])} | {_format_number(s['rmse'])} |"
         )
     lines += [
         "",

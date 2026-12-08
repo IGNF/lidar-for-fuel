@@ -387,18 +387,15 @@ def compute_statistics(difference: np.ndarray) -> dict[str, float]:
         difference (np.ndarray): Differences IGN - INRAE.
 
     Returns:
-        dict[str, float]: number of values `n`, `biais`, `mae`, `rmse` and 1st and 99th percentiles `p1` and `p99`.
-            All but `n` are NaN without any finite value.
+        dict[str, float]: number of values `n`, `biais`, `mae` and `rmse`. All but `n` are NaN without any finite
+            value.
     """
     d = difference[np.isfinite(difference)]
     if len(d) == 0:
-        return {"n": 0, **dict.fromkeys(("biais", "mae", "rmse", "p1", "p99"), float("nan"))}
-    p1, p99 = np.percentile(d, [1, 99])
+        return {"n": 0, **dict.fromkeys(("biais", "mae", "rmse"), float("nan"))}
     return {
         "n": len(d),
         "biais": float(d.mean(dtype=np.float64)),
         "mae": float(np.abs(d).mean(dtype=np.float64)),
         "rmse": float(np.sqrt(np.square(d).mean(dtype=np.float64))),
-        "p1": float(p1),
-        "p99": float(p99),
     }

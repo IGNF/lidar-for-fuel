@@ -43,7 +43,7 @@ def test_compute_statistics_ignores_nan():
     assert (s["n"], s["biais"]) == (3, 1.0)
     assert s["mae"] == pytest.approx(5 / 3)
     assert s["rmse"] == pytest.approx(np.sqrt(11 / 3))
-    assert (s["p1"], s["p99"]) == (pytest.approx(-0.96), pytest.approx(2.96))
+    assert set(s) == {"n", "biais", "mae", "rmse"}
 
 
 def test_compute_statistics_without_value():
