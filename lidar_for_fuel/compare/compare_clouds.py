@@ -16,8 +16,7 @@ from pdaltools.las_info import get_tile_origin_using_header_info
 logger = logging.getLogger(__name__)
 
 _CHUNK_SIZE = 2_000_000  # number of points decompressed at a time when reading a cloud, to limit the memory used
-# Bits of the position key (cm): Z in the 24 lowest ones, then Y and X relative to the compared area
-_Z_BITS, _Y_BITS, _X_BITS = 24, 17, 22  # 24 + 17 + 22 = 63, the sign bit of the int64 stays free
+_Z_BITS, _Y_BITS = 24, 17  # bits of Z and Y (cm) in the position key used to pair the points, X above them
 
 
 @dataclass(frozen=True)
