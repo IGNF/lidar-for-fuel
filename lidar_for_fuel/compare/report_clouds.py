@@ -9,14 +9,8 @@ from pathlib import Path
 import numpy as np
 from matplotlib.figure import Figure
 
-from lidar_for_fuel.compare.compare_clouds import (
-    DIMENSIONS,
-    MIN_COVERAGE,
-    CloudComparison,
-    compute_statistics,
-)
+from lidar_for_fuel.compare.compare_clouds import CloudComparison, compute_statistics
 
-_OUTLIER_CLASS = 18  # must be present in both clouds
 _BAR, _TEXT, _TEXT_SECONDARY, _GRID, _AXIS = "#257de0", "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 
 
@@ -38,11 +32,13 @@ def plot_histograms(result: CloudComparison, path: Path) -> None:
         result (CloudComparison): Result of the comparison.
         path (Path): PNG file to write.
     """
-    fig = Figure(figsize=(11, 7), layout="constrained")
-    for ax, (label, ign_name, _) in zip(fig.subplots(2, 2).flat, DIMENSIONS):
-        d = result.differences[label]
+    n_rows = -(-len(result.dimensions) // 2)  # two histograms per row
+    fig = Figure(figsize=(11, 3.5 * n_rows), layout="constrained")
+    axes = list(fig.subplots(n_rows, 2, squeeze=False).flat)
+    for ax, dimension in zip(axes, result.dimensions):
+        d = result.differences[dimension.label]
         d = d[np.isfinite(d)]
-        ax.set_title(f"{label} ({ign_name})", loc="left", color=_TEXT, fontsize=11)
+        ax.set_title(f"{dimension.label} ({dimension.ign})", loc="left", color=_TEXT, fontsize=11)
         ax.set_xlabel("Différence IGN − INRAE (m)", color=_TEXT_SECONDARY)
         ax.set_ylabel("Part des points (%)", color=_TEXT_SECONDARY)
         ax.set_axisbelow(True)
@@ -64,15 +60,19 @@ def plot_histograms(result: CloudComparison, path: Path) -> None:
             edgecolor="white",
             lw=0.5,
         )
+    for ax in axes[len(result.dimensions) :]:  # the empty panel of an odd number of dimensions
+        ax.remove()
     fig.savefig(path, dpi=130)
 
 
-def write_report(result: CloudComparison, output_dir: Path) -> Path:
+def write_report(result: CloudComparison, output_dir: Path, min_coverage: float, outlier_class: int) -> Path:
     """Write the report of a tile and its figure in `output_dir/<tile>/`.
 
     Args:
         result (CloudComparison): Result of the comparison.
         output_dir (Path): Output directory.
+        min_coverage (float): Share of the tile (0 to 1) below which the report warns of a partial INRAE coverage.
+        outlier_class (int): Class that must be present in both clouds; the report says on which side it is missing.
 
     Returns:
         Path: the report, `rapport_nuages_<tile>.md`.
@@ -93,7 +93,7 @@ def write_report(result: CloudComparison, output_dir: Path) -> Path:
         f"- Nuages INRAE : {len(result.inrae_files)} dalles de `{result.inrae_files[0].parent}`",
         "",
     ]
-    if result.coverage < MIN_COVERAGE:
+    if result.coverage < min_coverage:
         covered = _format_percent(result.coverage, 1)
         lines += [f"> **Attention :** les dalles INRAE ne couvrent que {covered} de la dalle IGN.", ""]
     lines += [
@@ -118,10 +118,10 @@ def write_report(result: CloudComparison, output_dir: Path) -> Path:
         "| Dimension | Calcul | n | Biais | MAE | RMSE | p1 | p99 |",
         "|---|---|---|---|---|---|---|---|",
     ]
-    for label, ign_name, inrae_names in DIMENSIONS:
-        s = compute_statistics(result.differences[label])
+    for dimension in result.dimensions:
+        s = compute_statistics(result.differences[dimension.label])
         lines.append(
-            f"| {label} | {ign_name} (IGN) − {' ou '.join(inrae_names)} (INRAE) | {s['n']} "
+            f"| {dimension.label} | {dimension.ign} (IGN) − {' ou '.join(dimension.inrae)} (INRAE) | {s['n']} "
             f"| {_format_number(s['bias'], signed=True)} | {_format_number(s['mae'])} | {_format_number(s['rmse'])} "
             f"| {_format_number(s['p1'], signed=True)} | {_format_number(s['p99'], signed=True)} |"
         )
@@ -140,9 +140,9 @@ def write_report(result: CloudComparison, output_dir: Path) -> Path:
     for c in np.flatnonzero(ign_counts + inrae_counts):
         lines.append(f"| {c} | {ign_counts[c]} | {inrae_counts[c]} | {ign_counts[c] - inrae_counts[c]:+d} |")
     lines.append(f"| **Total** | {n_ign} | {n_inrae} | {n_ign - n_inrae:+d} |")
-    missing = [producer for producer, counts in result.class_counts.items() if counts[_OUTLIER_CLASS] == 0]
+    missing = [producer for producer, counts in result.class_counts.items() if counts[outlier_class] == 0]
     status = f"**absente** côté {' et '.join(missing)}" if missing else "présente dans les deux nuages"
-    lines += ["", f"Classe {_OUTLIER_CLASS} : {status}.", ""]
+    lines += ["", f"Classe {outlier_class} : {status}.", ""]
 
     report = folder / f"rapport_nuages_{result.tile}.md"
     report.write_text("\n".join(lines), encoding="utf-8")

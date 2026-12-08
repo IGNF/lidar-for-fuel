@@ -57,6 +57,7 @@ Compares the preprocessed clouds (step 1) of the IGN with those of an INRAE run,
 
 - **Input**: the `.laz` files of `<IGN dir>/preprocessed/`, the output directory of step 1 (the `.copc.laz` copies are ignored), or only `io.input_filename` if it is set, and the `*_preproc.laz` files of `<INRAE run dir>/preproc/`. All the INRAE tiles that touch an IGN tile are read, then cropped to the IGN tile.
 - **Output**: for each tile, `<output dir>/<tile>/rapport_nuages_<tile>.md` (in French) and its figure: number of paired points, statistics and histograms of the differences IGN − INRAE (sensor position, normalized height), number of points per class. A tile without INRAE data is skipped with a warning.
+- **Parameters**: the `compare.clouds` section of the config gives the compared dimensions, the altitudes used to pair the points, the class that must be present in both clouds (18) the coverage below which the report warns (99 %) and the number of horizontal bands read one after the other, to limit the memory used (4). The tile width is `tile_geometry.tile_width`.
 - **Resources**: about 3 min and 3.5 GB of memory for a tile of 42 million points.
 
 Example: [scripts/example_launch_compare.sh](scripts/example_launch_compare.sh).

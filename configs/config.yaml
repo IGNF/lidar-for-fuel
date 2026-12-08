@@ -84,6 +84,22 @@ fuel_metrics:
 
 compare:
   inrae_dir: null  # directory of the INRAE run, with its preprocessed clouds in preproc/
+  clouds:
+    # Differences IGN - INRAE on the paired points. "inrae": accepted names, the first one found is used (they
+    # depend on the run). "sensor": unknown for the IGN points without trajectory (preprocessing.trajectory.nodata)
+    dimensions:
+      - {label: "X capteur", ign: X_sensor, inrae: [Easting, X_sensor], sensor: true}
+      - {label: "Y capteur", ign: Y_sensor, inrae: [Northing, Y_sensor], sensor: true}
+      - {label: "Z capteur", ign: Z_sensor, inrae: [Elevation, Z_sensor], sensor: true}
+      - {label: "Z normalisé", ign: h_abg, inrae: [Z]}
+    # Real altitude, used with X and Y to pair the points (Z is the normalized height in the INRAE clouds)
+    ign_altitude: Z
+    inrae_altitude: Zref
+    outlier_class: 18  # must be present in both clouds; the report says on which side it is missing
+    min_coverage: 0.99  # share of the tile covered by INRAE below which the report warns
+    # Horizontal bands of the tile, read one after the other: more bands use less memory (about 3.5 GB with 4 bands
+    # for 42 million points) but read the clouds more times. Each band must be under 1310 m.
+    n_bands: 4
 
 dtm:
   download:

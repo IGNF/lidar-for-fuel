@@ -5,9 +5,11 @@ import numpy as np
 import pytest
 
 from lidar_for_fuel.compare.compare_clouds import (
+    Dimension,
     MissingInraeCloudError,
     compare_clouds,
     compute_statistics,
+    dimensions_from_config,
     match_keys,
 )
 
@@ -54,7 +56,7 @@ def test_compute_statistics_without_value():
 
 
 def test_compare_clouds(clouds):
-    result = compare_clouds(clouds.ign_file, clouds.preproc_dir)
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
 
     assert result.tile == clouds.tile
     assert result.extent == (513000, 6855000, 514000, 6856000)
@@ -70,7 +72,7 @@ def test_compare_clouds(clouds):
 def test_compare_clouds_reads_all_the_chunks(clouds, monkeypatch):
     monkeypatch.setattr("lidar_for_fuel.compare.compare_clouds._CHUNK_SIZE", 100)
 
-    result = compare_clouds(clouds.ign_file, clouds.preproc_dir)
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
 
     assert result.paired == result.total("IGN") == result.total("INRAE") == clouds.n_points
 
@@ -86,7 +88,7 @@ def test_compare_clouds_accepts_the_ign_sensor_names_in_the_inrae_clouds(clouds,
         }
         write_cloud(path, las.x, las.y, las.z, las.classification, extra)
 
-    result = compare_clouds(clouds.ign_file, clouds.preproc_dir)
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
 
     for label, value in _EXPECTED_DIFFERENCES.items():
         np.testing.assert_allclose(result.differences[label], value, atol=1e-6)
@@ -101,7 +103,7 @@ def test_compare_clouds_pairs_to_the_centimetre(clouds, edit_cloud):
 
     edit_cloud(clouds.ign_file, move_points)
 
-    result = compare_clouds(clouds.ign_file, clouds.preproc_dir)
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
 
     assert result.paired == clouds.n_points - 2
     assert result.unpaired("IGN") == result.unpaired("INRAE") == 2
@@ -116,7 +118,7 @@ def test_compare_clouds_counts_the_duplicates(clouds, edit_cloud):
 
     edit_cloud(clouds.ign_file, copy_position)
 
-    result = compare_clouds(clouds.ign_file, clouds.preproc_dir)
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
 
     assert result.paired == clouds.n_points - 2
     assert result.duplicates == {"IGN": 2, "INRAE": 1}
@@ -136,7 +138,7 @@ def test_compare_clouds_excludes_points_without_trajectory_from_the_sensor(cloud
 
     edit_cloud(clouds.ign_file, remove_trajectory)
 
-    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, trajectory_nodata=nodata)
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params, trajectory_nodata=nodata)
 
     assert result.without_trajectory == 30
     assert result.paired == clouds.n_points
@@ -150,7 +152,7 @@ def test_compare_clouds_excludes_points_without_trajectory_from_the_sensor(cloud
 def test_compare_clouds_ignores_the_inrae_copc_files(clouds):
     (clouds.preproc_dir / "south_preproc.copc.laz").touch()
 
-    result = compare_clouds(clouds.ign_file, clouds.preproc_dir)
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
 
     assert [path.name for path in result.inrae_files] == ["north_preproc.laz", "south_preproc.laz"]
 
@@ -162,7 +164,7 @@ def test_compare_clouds_partial_coverage(clouds, caplog):
     (clouds.preproc_dir / "north_preproc.laz").unlink()
 
     with caplog.at_level(logging.WARNING):
-        result = compare_clouds(clouds.ign_file, clouds.preproc_dir)
+        result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
 
     assert result.coverage == pytest.approx(0.5, abs=0.01)
     assert clouds.tile in caplog.text
@@ -172,7 +174,9 @@ def test_compare_clouds_coverage_counts_overlapping_inrae_tiles_once(clouds):
     (clouds.preproc_dir / "north_preproc.laz").unlink()
     (clouds.preproc_dir / "copy_preproc.laz").write_bytes((clouds.preproc_dir / "south_preproc.laz").read_bytes())
 
-    assert compare_clouds(clouds.ign_file, clouds.preproc_dir).coverage == pytest.approx(0.5, abs=0.01)
+    assert compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params).coverage == pytest.approx(
+        0.5, abs=0.01
+    )
 
 
 def test_compare_clouds_without_inrae_cloud_raises(clouds):
@@ -180,7 +184,7 @@ def test_compare_clouds_without_inrae_cloud_raises(clouds):
         path.unlink()
 
     with pytest.raises(FileNotFoundError, match=clouds.tile) as error:
-        compare_clouds(clouds.ign_file, clouds.preproc_dir)
+        compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
     assert error.type is MissingInraeCloudError
 
 
@@ -193,7 +197,7 @@ def test_compare_clouds_point_outside_the_tile_raises_with_the_file_name(clouds,
     edit_cloud(clouds.ign_file, move_point)
 
     with pytest.raises(ValueError, match=clouds.ign_file.name):
-        compare_clouds(clouds.ign_file, clouds.preproc_dir)
+        compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
 
 
 # --- Missing dimensions -----------------------------------------------------------------------
@@ -205,4 +209,78 @@ def test_compare_clouds_missing_dimension_raises(clouds, edit_cloud, producer, d
     edit_cloud(path, lambda las: las.remove_extra_dim(dimension))
 
     with pytest.raises(KeyError, match=rf"{dimension}.*{path.name}"):
-        compare_clouds(clouds.ign_file, clouds.preproc_dir)
+        compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
+
+
+# --- Parameters -------------------------------------------------------------------------------
+
+
+def test_dimensions_from_config():
+    dimensions = dimensions_from_config(
+        [
+            {"label": "X capteur", "ign": "X_sensor", "inrae": ["Easting"], "sensor": True},
+            {"label": "H", "ign": "h_abg", "inrae": ["Z"]},
+        ]
+    )
+
+    assert dimensions == [
+        Dimension("X capteur", "X_sensor", ("Easting",), True),
+        Dimension("H", "h_abg", ("Z",), False),
+    ]
+
+
+def test_compare_clouds_without_sensor_dimension(clouds, edit_cloud):
+    def remove_trajectory(las):
+        for name in ("X_sensor", "Y_sensor", "Z_sensor"):
+            las[name] = np.zeros(len(las.points))
+
+    edit_cloud(clouds.ign_file, remove_trajectory)
+    params = clouds.params | {"dimensions": [Dimension("H", "h_abg", ("Z",))]}
+
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **params)
+
+    assert list(result.differences) == ["H"]
+    assert result.without_trajectory == 0
+    np.testing.assert_allclose(result.differences["H"], 0.5, atol=1e-6)
+
+
+def test_compare_clouds_uses_the_altitude_parameters(clouds):
+    # Pairing on the normalized height of both clouds: the IGN one is 0.5 m higher, so no point is paired
+    params = clouds.params | {"ign_altitude": "h_abg", "inrae_altitude": "Z"}
+
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **params)
+
+    assert result.paired == 0
+
+
+@pytest.mark.parametrize("n_bands", [1, 3, 7])
+def test_compare_clouds_same_result_whatever_the_number_of_bands(clouds, n_bands):
+    reference = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
+
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params | {"n_bands": n_bands})
+
+    assert (result.paired, result.total("IGN"), result.total("INRAE")) == (clouds.n_points,) * 3
+    assert result.duplicates == reference.duplicates
+    for label, value in _EXPECTED_DIFFERENCES.items():
+        np.testing.assert_allclose(result.differences[label], value, atol=1e-6)
+
+
+def test_compare_clouds_uses_the_tile_width(clouds, edit_cloud):
+    def keep_north_west_quarter(las):
+        x, y = np.array(las.x), np.array(las.y)
+        las.points = las.points[(x < 513500) & (y > 6855500)]
+
+    edit_cloud(clouds.ign_file, keep_north_west_quarter)
+
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params | {"tile_width": 500})
+
+    assert result.extent == (513000, 6855500, 513500, 6856000)
+    assert result.paired == result.total("IGN") == result.total("INRAE") > 0  # INRAE cropped to the 500 m tile
+
+
+@pytest.mark.parametrize("tile_width, n_bands", [(1000, 0), (2000, 1), (50_000, 100)])
+def test_compare_clouds_tile_or_band_too_large_raises(clouds, tile_width, n_bands):
+    params = clouds.params | {"tile_width": tile_width, "n_bands": n_bands}
+
+    with pytest.raises(ValueError, match="n_bands"):
+        compare_clouds(clouds.ign_file, clouds.preproc_dir, **params)

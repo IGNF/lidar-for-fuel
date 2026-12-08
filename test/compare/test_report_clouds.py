@@ -4,13 +4,13 @@ import numpy as np
 import pytest
 from matplotlib.figure import Figure
 
-from lidar_for_fuel.compare.compare_clouds import DIMENSIONS, compare_clouds
+from lidar_for_fuel.compare.compare_clouds import Dimension, compare_clouds
 from lidar_for_fuel.compare.report_clouds import plot_histograms, write_report
 
 
 def _report(clouds):
-    result = compare_clouds(clouds.ign_file, clouds.preproc_dir)
-    return write_report(result, clouds.output_dir).read_text(encoding="utf-8")
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
+    return write_report(result, clouds.output_dir, **clouds.report_params).read_text(encoding="utf-8")
 
 
 def test_write_report(clouds):
@@ -69,18 +69,19 @@ def test_write_report_statistics(clouds, edit_cloud):
 
 
 def test_plot_histograms(clouds, monkeypatch, tmp_path):
-    result = compare_clouds(clouds.ign_file, clouds.preproc_dir)
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **clouds.params)
     centers = [0.1, -0.2, 0.3, 0.5]
-    for (label, _, _), center in zip(DIMENSIONS, centers):
+    for dimension, center in zip(result.dimensions, centers):
         # 0.5 % of the differences are far from the others
-        result.differences[label] = np.append(np.linspace(center - 0.01, center + 0.01, 995), [100] * 5)
+        result.differences[dimension.label] = np.append(np.linspace(center - 0.01, center + 0.01, 995), [100] * 5)
     figures = []
     monkeypatch.setattr(Figure, "savefig", lambda self, *args, **kwargs: figures.append(self))
 
     plot_histograms(result, tmp_path / "figure.png")
 
-    assert len(figures[0].axes) == len(DIMENSIONS)
-    for ax, (label, _, _), center in zip(figures[0].axes, DIMENSIONS, centers):
+    assert len(figures[0].axes) == len(result.dimensions)
+    for ax, dimension, center in zip(figures[0].axes, result.dimensions, centers):
+        label = dimension.label
         assert ax.get_title(loc="left").startswith(label)
         middles = [bar.get_x() + bar.get_width() / 2 for bar in ax.patches]
         heights = [bar.get_height() for bar in ax.patches]
@@ -125,3 +126,30 @@ def test_write_report_says_where_class_18_is_missing(clouds, edit_cloud, missing
             edit_cloud(path, remove_class_18)
 
     assert f"Classe 18 : **absente** côté {' et '.join(missing)}." in _report(clouds)
+
+
+def test_plot_histograms_odd_number_of_dimensions(clouds, monkeypatch, tmp_path):
+    params = clouds.params | {"dimensions": clouds.params["dimensions"][:3]}
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **params)
+    figures = []
+    monkeypatch.setattr(Figure, "savefig", lambda self, *args, **kwargs: figures.append(self))
+
+    plot_histograms(result, tmp_path / "figure.png")
+
+    assert [ax.get_title(loc="left") for ax in figures[0].axes] == [
+        "X capteur (X_sensor)",
+        "Y capteur (Y_sensor)",
+        "Z capteur (Z_sensor)",
+    ]
+
+
+def test_write_report_uses_the_parameters(clouds):
+    params = clouds.params | {"dimensions": [Dimension("Hauteur", "h_abg", ("Z",))]}
+    result = compare_clouds(clouds.ign_file, clouds.preproc_dir, **params)
+
+    text = write_report(result, clouds.output_dir, min_coverage=1.01, outlier_class=5).read_text(encoding="utf-8")
+
+    assert "| Hauteur | h_abg (IGN) − Z (INRAE) | 2000 | +0,5 |" in text
+    assert "| X capteur" not in text
+    assert "> **Attention :** les dalles INRAE ne couvrent que" in text  # below min_coverage = 101 %
+    assert "Classe 5 : présente dans les deux nuages." in text

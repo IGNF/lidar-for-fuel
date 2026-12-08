@@ -15,10 +15,12 @@ _DATA = os.environ.get("LFF_COMPARE_DATA")
 
 
 @pytest.mark.skipif(not _DATA, reason="LFF_COMPARE_DATA is not set")
-def test_compare_clouds_real_tile(tmp_path):
+def test_compare_clouds_real_tile(tmp_path, clouds_parameters):
+    params, report_params = clouds_parameters
     result = compare_clouds(
         Path(_DATA) / "lidarexpress/novembre/preprocessed/Semis_2024_0513_6856_LA93_IGN69.laz",
         Path(_DATA) / "R/2026-10-05_lffr_real-traj_lidarhd-mnt/preproc",
+        **params,
     )
 
     assert (result.total("IGN"), result.total("INRAE"), result.paired) == (42_154_899, 42_159_914, 42_153_749)
@@ -28,7 +30,7 @@ def test_compare_clouds_real_tile(tmp_path):
     for label, mae in expected_mae.items():
         assert compute_statistics(result.differences[label])["mae"] == pytest.approx(mae, rel=0.01), label
 
-    text = write_report(result, tmp_path).read_text(encoding="utf-8")
+    text = write_report(result, tmp_path, **report_params).read_text(encoding="utf-8")
     assert "| Points dans la dalle | 42154899 | 42159914 |" in text
     assert "9 dalles" in text
     assert "Classe 18 : présente dans les deux nuages." in text

@@ -15,22 +15,37 @@ from pdaltools.las_info import get_tile_origin_using_header_info
 
 logger = logging.getLogger(__name__)
 
-TILE_WIDTH = 1000  # m
-MIN_COVERAGE = 0.99  # below this share of the tile covered by INRAE, the coverage is reported
-_N_BANDS = 4  # horizontal bands of the tile, read one after the other to limit the memory used
 _CHUNK_SIZE = 2_000_000  # points
+# Bits of the position key (cm): Z in the 24 lowest ones, then Y relative to the band, then X relative to the tile
+_Z_BITS, _Y_BITS, _X_BITS = 24, 17, 22  # 24 + 17 + 22 = 63, the sign bit of the int64 stays free
 
-# Label in the report, IGN dimension, accepted INRAE dimensions (their names depend on the run).
-# "Z" is the LAS Z coordinate: the real altitude in the IGN clouds, the normalized height in the INRAE ones.
-DIMENSIONS = [
-    ("X capteur", "X_sensor", ("Easting", "X_sensor")),
-    ("Y capteur", "Y_sensor", ("Northing", "Y_sensor")),
-    ("Z capteur", "Z_sensor", ("Elevation", "Z_sensor")),
-    ("Z normalisé", "h_abg", ("Z",)),
-]
-_SENSOR_COLUMNS = slice(0, 3)  # columns of the sensor position in DIMENSIONS
-_IGN_ALTITUDE = "Z"
-_INRAE_ALTITUDE = "Zref"
+
+@dataclass(frozen=True)
+class Dimension:
+    """Dimension compared between the IGN and the INRAE clouds (config.compare.clouds.dimensions).
+
+    "Z" is the LAS Z coordinate: the real altitude in the IGN clouds, the normalized height in the INRAE ones.
+    """
+
+    label: str  # name in the report
+    ign: str
+    inrae: tuple[str, ...]  # accepted names, the first one found is used: they depend on the INRAE run
+    sensor: bool = False  # part of the sensor position, unknown for the IGN points without trajectory
+
+
+def dimensions_from_config(dimensions: list) -> list[Dimension]:
+    """Dimensions of config.compare.clouds.dimensions.
+
+    Args:
+        dimensions (list): Entries with the keys `label`, `ign`, `inrae` (list of names) and optionally `sensor`.
+
+    Returns:
+        list[Dimension]: the dimensions, in the order of the config.
+    """
+    return [
+        Dimension(label=d["label"], ign=d["ign"], inrae=tuple(d["inrae"]), sensor=bool(d.get("sensor", False)))
+        for d in dimensions
+    ]
 
 
 class MissingInraeCloudError(FileNotFoundError):
@@ -39,7 +54,7 @@ class MissingInraeCloudError(FileNotFoundError):
 
 @dataclass
 class Points:
-    """Points of one producer: position key (cm), class and one column per entry of DIMENSIONS."""
+    """Points of one producer: position key (cm), class and one column per compared dimension."""
 
     key: np.ndarray
     classification: np.ndarray
@@ -54,12 +69,13 @@ class CloudComparison:
     extent: tuple[int, int, int, int]  # xmin, ymin, xmax, ymax (m)
     ign_file: Path
     inrae_files: list[Path]
+    dimensions: list[Dimension]
     coverage: float  # share of the IGN tile covered by the INRAE tiles
     paired: int
     without_trajectory: int  # IGN points whose sensor position is unknown
     duplicates: dict[str, int]
     class_counts: dict[str, np.ndarray]  # number of points of each class (256 values)
-    differences: dict[str, np.ndarray]  # label of DIMENSIONS -> IGN - INRAE on the paired points
+    differences: dict[str, np.ndarray]  # label of the dimension -> IGN - INRAE on the paired points
 
     def total(self, producer: str) -> int:
         return int(self.class_counts[producer].sum())
@@ -68,11 +84,12 @@ class CloudComparison:
         return self.total(producer) - self.paired - self.duplicates[producer]
 
 
-def get_tile_extent(ign_file: Path) -> tuple[int, int, int, int]:
+def get_tile_extent(ign_file: Path, tile_width: int) -> tuple[int, int, int, int]:
     """Extent of the IGN tile of a cloud, without buffer.
 
     Args:
         ign_file (Path): IGN cloud.
+        tile_width (int): Tile width in meters (config.tile_geometry.tile_width).
 
     Raises:
         ValueError: If the points of the cloud do not all belong to the same tile.
@@ -81,11 +98,11 @@ def get_tile_extent(ign_file: Path) -> tuple[int, int, int, int]:
         tuple[int, int, int, int]: xmin, ymin, xmax, ymax (m).
     """
     try:
-        origin_x, origin_y = get_tile_origin_using_header_info(str(ign_file), tile_width=TILE_WIDTH)
+        origin_x, origin_y = get_tile_origin_using_header_info(str(ign_file), tile_width=tile_width)
     except ValueError as error:
         raise ValueError(f"{ign_file}: {error}") from error
     xmin, ymax = int(origin_x), int(origin_y)
-    return xmin, ymax - TILE_WIDTH, xmin + TILE_WIDTH, ymax
+    return xmin, ymax - tile_width, xmin + tile_width, ymax
 
 
 def find_inrae_clouds(preproc_dir: Path, extent: tuple[int, int, int, int]) -> tuple[list[Path], float]:
@@ -163,10 +180,10 @@ def read_points(
                     continue
                 # + 10 km: the bit packing needs a positive altitude
                 z = _to_cm(_read_dimension(chunk, altitude_name)[inside]) + 1_000_000
-                # One int64 per position (X: 17 bits, Y: 17 bits, Z: 24 bits), so that pairing is a sort of integers
-                keys.append(((x[inside] - xmin) << 41) | ((y[inside] - ymin) << 24) | z)
+                # One int64 per position, so that pairing is a sort of integers
+                keys.append(((x[inside] - xmin) << (_Y_BITS + _Z_BITS)) | ((y[inside] - ymin) << _Z_BITS) | z)
                 classes.append(np.asarray(chunk.classification)[inside].astype(np.uint8))
-                # One column per entry of DIMENSIONS
+                # One column per compared dimension
                 values.append(np.column_stack([_read_dimension(chunk, name)[inside] for name in names]))
     if not keys:
         return Points(np.empty(0, np.int64), np.empty(0, np.uint8), np.empty((0, len(dimensions))))
@@ -201,17 +218,35 @@ def match_keys(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray, in
     return order_a[found], order_b[position[found]], ambiguous_a, ambiguous_b
 
 
-def compare_clouds(ign_file: Path, preproc_dir: Path, trajectory_nodata: float = 0) -> CloudComparison:
+def compare_clouds(
+    ign_file: Path,
+    preproc_dir: Path,
+    dimensions: list[Dimension],
+    ign_altitude: str,
+    inrae_altitude: str,
+    min_coverage: float,
+    tile_width: int,
+    n_bands: int,
+    trajectory_nodata: float = 0,
+) -> CloudComparison:
     """Compare a preprocessed IGN cloud with the INRAE clouds, on the extent of the IGN tile.
 
     Args:
         ign_file (Path): Preprocessed IGN cloud.
         preproc_dir (Path): `preproc/` folder of the INRAE run.
-        trajectory_nodata (float): Value of `X_sensor`, `Y_sensor` and `Z_sensor` for the IGN points without
-            trajectory (config.preprocessing.trajectory.nodata). Default: 0.
+        dimensions (list[Dimension]): Dimensions to compare (config.compare.clouds.dimensions).
+        ign_altitude (str): Dimension of the real altitude in the IGN clouds, used to pair the points.
+        inrae_altitude (str): Dimension of the real altitude in the INRAE clouds, used to pair the points.
+        min_coverage (float): Share of the tile (0 to 1) below which a partial INRAE coverage is logged.
+        tile_width (int): Tile width in meters (config.tile_geometry.tile_width).
+        n_bands (int): Number of horizontal bands of the tile, read one after the other: more bands use less
+            memory, but read the clouds more times.
+        trajectory_nodata (float): Value of the sensor dimensions for the IGN points without trajectory
+            (config.preprocessing.trajectory.nodata). Default: 0.
 
     Raises:
-        ValueError: If the points of the IGN cloud do not all belong to the same tile.
+        ValueError: If the points of the IGN cloud do not all belong to the same tile, or if `tile_width` and
+            `n_bands` give a tile or a band too large for the position key.
         MissingInraeCloudError: If no INRAE cloud covers the IGN tile.
         KeyError: If a dimension is missing in a cloud.
 
@@ -219,34 +254,43 @@ def compare_clouds(ign_file: Path, preproc_dir: Path, trajectory_nodata: float =
         CloudComparison: the differences IGN - INRAE of the paired points and the numbers of points.
     """
     # Tile name: X of the west edge and Y of the north edge, in km
-    extent = get_tile_extent(ign_file)
+    if n_bands < 1:
+        raise ValueError(f"n_bands must be at least 1, got {n_bands}")
+    # The tile (in X) and each band (in Y) must fit in the bits of the position key
+    if tile_width * 100 >= 2**_X_BITS or tile_width * 100 / n_bands >= 2**_Y_BITS - 1:
+        raise ValueError(
+            f"Tile of {tile_width} m in {n_bands} bands: the tile must be under {2**_X_BITS // 100} m and each band "
+            f"under {(2**_Y_BITS - 1) // 100} m, increase n_bands"
+        )
+    extent = get_tile_extent(ign_file, tile_width)
     tile = f"{extent[0] // 1000:04d}_{extent[3] // 1000:04d}"
     # The INRAE tiles (500 m) are not aligned with the IGN ones: all those that touch the tile are read
     inrae_files, coverage = find_inrae_clouds(preproc_dir, extent)
     if coverage == 0:
         raise MissingInraeCloudError(f"No INRAE cloud covers the tile {tile} in {preproc_dir}")
-    if coverage < MIN_COVERAGE:
+    if coverage < min_coverage:
         logger.warning("The INRAE clouds cover only %.2f %% of the tile %s", coverage * 100, tile)
 
     # Horizontal bands, read one after the other: the two whole clouds would not fit in memory.
     # "+ 1": the north edge of the tile belongs to the last band.
     xmin, ymin, xmax, ymax = (value * 100 for value in extent)
-    edges = np.linspace(ymin, ymax + 1, _N_BANDS + 1).astype(int)
+    edges = np.linspace(ymin, ymax + 1, n_bands + 1).astype(int)
     paired = without_trajectory = 0
     duplicates = {"IGN": 0, "INRAE": 0}
     class_counts = {"IGN": np.zeros(256, np.int64), "INRAE": np.zeros(256, np.int64)}
+    sensor = np.array([d.sensor for d in dimensions], dtype=bool)  # columns of the sensor position
     differences = []
     for i, (low, high) in enumerate(zip(edges[:-1], edges[1:]), start=1):
-        logger.info("Tile %s: band %d/%d", tile, i, _N_BANDS)
+        logger.info("Tile %s: band %d/%d", tile, i, n_bands)
         box = (xmin, int(low), xmax, int(high) - 1)  # bounds included
-        ign = read_points([ign_file], box, _IGN_ALTITUDE, [(name,) for _, name, _ in DIMENSIONS])
-        inrae = read_points(inrae_files, box, _INRAE_ALTITUDE, [names for _, _, names in DIMENSIONS])
+        ign = read_points([ign_file], box, ign_altitude, [(d.ign,) for d in dimensions])
+        inrae = read_points(inrae_files, box, inrae_altitude, [d.inrae for d in dimensions])
         # Classes counted on all the points, paired or not
         class_counts["IGN"] += np.bincount(ign.classification, minlength=256)
         class_counts["INRAE"] += np.bincount(inrae.classification, minlength=256)
-        # Points without trajectory: sensor set to NaN, left out of the statistics; h_abg stays compared
-        unknown_sensor = (ign.values[:, _SENSOR_COLUMNS] == trajectory_nodata).all(axis=1)
-        ign.values[unknown_sensor, _SENSOR_COLUMNS] = np.nan
+        # Points without trajectory: sensor set to NaN, left out of the statistics; the others stay compared
+        unknown_sensor = (ign.values[:, sensor] == trajectory_nodata).all(axis=1) & sensor.any()
+        ign.values[np.ix_(unknown_sensor, sensor)] = np.nan
         without_trajectory += int(unknown_sensor.sum())
         in_ign, in_inrae, ambiguous_ign, ambiguous_inrae = match_keys(ign.key, inrae.key)
         duplicates["IGN"] += ambiguous_ign
@@ -261,14 +305,14 @@ def compare_clouds(ign_file: Path, preproc_dir: Path, trajectory_nodata: float =
         extent=extent,
         ign_file=ign_file,
         inrae_files=inrae_files,
+        dimensions=dimensions,
         coverage=coverage,
         paired=paired,
         without_trajectory=without_trajectory,
         duplicates=duplicates,
         class_counts=class_counts,
         differences={
-            label: np.concatenate([part[:, column] for part in differences])
-            for column, (label, _, _) in enumerate(DIMENSIONS)
+            d.label: np.concatenate([part[:, column] for part in differences]) for column, d in enumerate(dimensions)
         },
     )
 

@@ -6,6 +6,9 @@ from types import SimpleNamespace
 import laspy
 import numpy as np
 import pytest
+from hydra import compose, initialize
+
+from lidar_for_fuel.compare.compare_clouds import dimensions_from_config
 
 TILE = "0513_6856"  # X 513000 -> 514000, Y 6855000 -> 6856000
 IGN_NAME = f"Semis_2024_{TILE}_LA93_IGN69.laz"
@@ -26,12 +29,29 @@ def _write_cloud(path: Path, x, y, z, classes, extra: dict) -> Path:
 
 
 @pytest.fixture
+def clouds_parameters() -> tuple[dict, dict]:
+    """Parameters of compare_clouds and of write_report, from config.compare.clouds of configs/config.yaml."""
+    with initialize(config_path="../../configs", version_base="1.2"):
+        config = compose(config_name="config")
+    clouds = config.compare.clouds
+    compare = {
+        "dimensions": dimensions_from_config(clouds.dimensions),
+        "ign_altitude": clouds.ign_altitude,
+        "inrae_altitude": clouds.inrae_altitude,
+        "min_coverage": clouds.min_coverage,
+        "tile_width": config.tile_geometry.tile_width,
+        "n_bands": clouds.n_bands,
+    }
+    return compare, {"min_coverage": clouds.min_coverage, "outlier_class": clouds.outlier_class}
+
+
+@pytest.fixture
 def write_cloud():
     return _write_cloud
 
 
 @pytest.fixture
-def clouds(tmp_path):
+def clouds(tmp_path, clouds_parameters):
     """Same points on both sides, with known differences: 0.1, 0 and -0.2 m on the sensor, 0.5 m on the height.
 
     INRAE has two tiles, split at Y = 6855500. Each one has three more points, outside the IGN tile: one to the
@@ -63,7 +83,10 @@ def clouds(tmp_path):
             np.append(classes[part], [1] * 3),
             extra | {"Zref": np.append(altitude[part], [300] * 3)},
         )
+    params, report_params = clouds_parameters
     return SimpleNamespace(
+        params=params,
+        report_params=report_params,
         tile=TILE,
         n_points=N_POINTS,
         ign_dir=ign_dir,

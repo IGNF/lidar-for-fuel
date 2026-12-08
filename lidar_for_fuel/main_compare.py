@@ -11,7 +11,11 @@ from pathlib import Path
 import hydra
 from omegaconf import DictConfig
 
-from lidar_for_fuel.compare.compare_clouds import MissingInraeCloudError, compare_clouds
+from lidar_for_fuel.compare.compare_clouds import (
+    MissingInraeCloudError,
+    compare_clouds,
+    dimensions_from_config,
+)
 from lidar_for_fuel.compare.report_clouds import write_report
 
 logger = logging.getLogger(__name__)
@@ -54,15 +58,25 @@ def main(config: DictConfig):
     if output_dir is None:
         raise ValueError("config.io.output_dir is empty, please provide an output directory in the configuration")
     os.makedirs(output_dir, exist_ok=True)
+    clouds = config.compare.clouds
+    dimensions = dimensions_from_config(clouds.dimensions)
 
     def main_on_one_tile(filename):
         logger.info("Processing tile : %s", os.path.splitext(filename)[0])
         result = compare_clouds(
             ign_file=ign_clouds_dir / filename,
             preproc_dir=inrae_clouds_dir,
+            dimensions=dimensions,
+            ign_altitude=clouds.ign_altitude,
+            inrae_altitude=clouds.inrae_altitude,
+            min_coverage=clouds.min_coverage,
+            tile_width=config.tile_geometry.tile_width,
+            n_bands=clouds.n_bands,
             trajectory_nodata=config.preprocessing.trajectory.nodata,
         )
-        report = write_report(result, Path(output_dir))
+        report = write_report(
+            result, Path(output_dir), min_coverage=clouds.min_coverage, outlier_class=clouds.outlier_class
+        )
         logger.info("Report written: %s", report)
 
     if config.io.input_filename:
