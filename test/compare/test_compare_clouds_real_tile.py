@@ -35,7 +35,12 @@ def test_compare_clouds_real_tile(tmp_path, clouds_parameters):
     assert (len(match.inrae_files), len(match.left_out)) == (4, 5)
     assert result.without_trajectory == {"IGN": 0, "INRAE": 0}
     assert (result.class_counts["IGN"][18], result.class_counts["INRAE"][18]) == (3_137, 4_295)
-    expected_mae = {"X capteur": 0.103, "Y capteur": 1.28e-4, "Z capteur": 8.67e-5, "Z normalisé": 3.93e-3}
+    expected_mae = {
+        "Position X du capteur": 0.103,
+        "Position Y du capteur": 1.28e-4,
+        "Position Z du capteur": 8.67e-5,
+        "Z normalisé": 3.93e-3,
+    }
     for label, mae in expected_mae.items():
         assert compute_statistics(result.differences[label])["mae"] == pytest.approx(mae, rel=0.01), label
 

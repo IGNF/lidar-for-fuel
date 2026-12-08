@@ -14,7 +14,12 @@ from lidar_for_fuel.compare.compare_clouds import (
     match_tiles,
 )
 
-_EXPECTED_DIFFERENCES = {"X capteur": 0.1, "Y capteur": 0.0, "Z capteur": -0.2, "Z normalisé": 0.5}
+_EXPECTED_DIFFERENCES = {
+    "Position X du capteur": 0.1,
+    "Position Y du capteur": 0.0,
+    "Position Z du capteur": -0.2,
+    "Z normalisé": 0.5,
+}
 
 
 # --- Pairing and statistics -------------------------------------------------------------------
@@ -218,9 +223,9 @@ def test_compare_clouds_excludes_points_without_trajectory_from_the_sensor(cloud
     assert result.without_trajectory == {"IGN": 30, "INRAE": 0}
     assert result.paired == clouds.n_points
     assert result.class_counts["IGN"][18] == 10
-    for label in ("X capteur", "Y capteur", "Z capteur"):
+    for label in ("Position X du capteur", "Position Y du capteur", "Position Z du capteur"):
         assert compute_statistics(result.differences[label])["n"] == clouds.n_points - 30
-    assert compute_statistics(result.differences["Z capteur"])["biais"] == pytest.approx(-0.2)
+    assert compute_statistics(result.differences["Position Z du capteur"])["biais"] == pytest.approx(-0.2)
     assert compute_statistics(result.differences["Z normalisé"])["n"] == clouds.n_points
 
 
@@ -238,7 +243,7 @@ def test_compare_clouds_excludes_inrae_points_without_trajectory_from_the_sensor
 
     assert result.without_trajectory == {"IGN": 0, "INRAE": 20}
     assert result.paired == clouds.n_points
-    for label in ("X capteur", "Y capteur", "Z capteur"):
+    for label in ("Position X du capteur", "Position Y du capteur", "Position Z du capteur"):
         assert compute_statistics(result.differences[label])["n"] == clouds.n_points - 20
     assert compute_statistics(result.differences["Z normalisé"])["n"] == clouds.n_points
 
@@ -330,13 +335,13 @@ def test_compare_clouds_missing_dimension_raises(clouds, edit_cloud, producer, d
 def test_dimensions_from_config():
     dimensions = dimensions_from_config(
         [
-            {"label": "X capteur", "ign": "X_sensor", "inrae": ["Easting"], "sensor": True},
+            {"label": "Position X du capteur", "ign": "X_sensor", "inrae": ["Easting"], "sensor": True},
             {"label": "H", "ign": "h_abg", "inrae": ["Z"]},
         ]
     )
 
     assert dimensions == [
-        Dimension("X capteur", "X_sensor", ("Easting",), True),
+        Dimension("Position X du capteur", "X_sensor", ("Easting",), True),
         Dimension("H", "h_abg", ("Z",), False),
     ]
 

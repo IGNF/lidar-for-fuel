@@ -88,9 +88,9 @@ compare:
     # Differences IGN - INRAE on the paired points. "inrae": accepted names, the first one found is used (they
     # depend on the run). "sensor": unknown for the points without trajectory (preprocessing.trajectory.nodata or NaN)
     dimensions:
-      - {label: "X capteur", ign: X_sensor, inrae: [Easting, X_sensor], sensor: true}
-      - {label: "Y capteur", ign: Y_sensor, inrae: [Northing, Y_sensor], sensor: true}
-      - {label: "Z capteur", ign: Z_sensor, inrae: [Elevation, Z_sensor], sensor: true}
+      - {label: "Position X du capteur", ign: X_sensor, inrae: [Easting, X_sensor], sensor: true}
+      - {label: "Position Y du capteur", ign: Y_sensor, inrae: [Northing, Y_sensor], sensor: true}
+      - {label: "Position Z du capteur", ign: Z_sensor, inrae: [Elevation, Z_sensor], sensor: true}
       - {label: "Z normalisé", ign: h_abg, inrae: [Z]}
     # Real altitude, used with X and Y to pair the points (Z is the normalized height in the INRAE clouds)
     ign_altitude: Z

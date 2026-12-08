@@ -38,7 +38,7 @@ def plot_histograms(result: CloudComparison, path: Path) -> None:
     for ax, dimension in zip(axes, result.dimensions):
         d = result.differences[dimension.label]
         d = d[np.isfinite(d)]
-        ax.set_title(f"{dimension.label} ({dimension.ign})", loc="left", color=_TEXT, fontsize=11)
+        ax.set_title(dimension.label, loc="left", color=_TEXT, fontsize=11)
         ax.set_xlabel("Différence IGN − INRAE (m)", color=_TEXT_SECONDARY)
         ax.set_ylabel("Part des points (%)", color=_TEXT_SECONDARY)
         ax.set_axisbelow(True)

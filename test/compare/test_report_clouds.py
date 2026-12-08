@@ -24,7 +24,9 @@ def test_write_report(clouds):
     assert f"](histogrammes_nuages_{clouds.tile}.png)" in text
     assert "| Points appariés | 2000 (100,000 %) | 2000 (100,000 %) |" in text
     assert "| Dimension | Calcul | n | Biais | MAE | RMSE |" in text
-    assert "| Z capteur | Z_sensor (IGN) − Elevation ou Z_sensor (INRAE) | 2000 | -0,2 | 0,2 | 0,2 |" in text
+    assert (
+        "| Position Z du capteur | Z_sensor (IGN) − Elevation ou Z_sensor (INRAE) | 2000 | -0,2 | 0,2 | 0,2 |" in text
+    )
     assert "| 18 | 10 | 10 | +0 |" in text
     assert "Classe 18" not in text
     assert "Attention" not in text
@@ -127,7 +129,7 @@ def test_write_report_points_without_trajectory(clouds, edit_cloud):
     text = _report(clouds)
 
     assert "| Points sans trajectoire | 2000 | 0 |" in text
-    assert "| X capteur | X_sensor (IGN) − Easting ou X_sensor (INRAE) | 0 | — | — | — |" in text
+    assert "| Position X du capteur | X_sensor (IGN) − Easting ou X_sensor (INRAE) | 0 | — | — | — |" in text
     assert "| Z normalisé | h_abg (IGN) − Z (INRAE) | 2000 | +0,5 |" in text
 
 
@@ -140,9 +142,9 @@ def test_plot_histograms_odd_number_of_dimensions(clouds, monkeypatch, tmp_path)
     plot_histograms(result, tmp_path / "figure.png")
 
     assert [ax.get_title(loc="left") for ax in figures[0].axes] == [
-        "X capteur (X_sensor)",
-        "Y capteur (Y_sensor)",
-        "Z capteur (Z_sensor)",
+        "Position X du capteur",
+        "Position Y du capteur",
+        "Position Z du capteur",
     ]
 
 
@@ -153,5 +155,5 @@ def test_write_report_uses_the_parameters(clouds):
     text = write_report(result, clouds.output_dir, min_coverage=1.01).read_text(encoding="utf-8")
 
     assert "| Hauteur | h_abg (IGN) − Z (INRAE) | 2000 | +0,5 |" in text
-    assert "| X capteur" not in text
+    assert "| Position X du capteur" not in text
     assert "> **Attention :** les dalles INRAE ne couvrent que" in text  # below min_coverage = 101 %
