@@ -14,19 +14,21 @@ def _config(*overrides):
         return compose(config_name="config", overrides=list(overrides))
 
 
-def _run(clouds, *overrides):
+def _run(data, *overrides, steps="[clouds]"):
+    """Run the comparison on the clouds or the rasters of a fixture, by default only the "clouds" step."""
     main(
         _config(
-            f"io.input_dir={clouds.ign_dir}",
-            f"io.output_dir={clouds.output_dir}",
-            f"compare.inrae_dir={clouds.inrae_dir}",
+            f"io.input_dir={data.ign_dir}",
+            f"io.output_dir={data.output_dir}",
+            f"compare.inrae_dir={data.inrae_dir}",
+            f"compare.steps={steps}",
             *overrides,
         )
     )
 
 
-def _reports(clouds):
-    return sorted(path.name for path in clouds.output_dir.glob("*/*.md"))
+def _reports(data):
+    return sorted(path.name for path in data.output_dir.glob("*/*.md"))
 
 
 @pytest.fixture
@@ -156,3 +158,120 @@ def test_main_compare_missing_preproc_directory_raises(clouds):
 
     with pytest.raises(FileNotFoundError, match=rf"directory \({clouds.preproc_inrae_dir}\) doesn't exist.$"):
         _run(clouds)
+
+
+# --- Steps ------------------------------------------------------------------------------------
+
+
+def test_main_compare_runs_the_steps_of_the_config(clouds, rasters):
+    # Both fixtures write in the same IGN and INRAE directories
+    _run(clouds, steps="[clouds,pad]")
+
+    assert _reports(clouds) == ["rapport_nuages_0513_6856.md", "rapport_pad_0513_6856.md"]
+
+
+def test_main_compare_runs_both_steps_by_default():
+    assert list(_config().compare.steps) == ["clouds", "pad"]
+
+
+def test_main_compare_unknown_step_raises(clouds):
+    with pytest.raises(ValueError, match="Unknown step"):
+        _run(clouds, steps="[clouds,metrics]")
+    assert not clouds.output_dir.exists()
+
+
+def test_main_compare_checks_only_the_folders_of_the_steps(rasters):
+    # No preprocessed/ nor preproc/: the "clouds" step is not asked for
+    _run(rasters, steps="[pad]")
+
+    assert _reports(rasters) == ["rapport_pad_0513_6856.md"]
+
+
+@pytest.mark.parametrize("folder", ["inrae/pad_1m", "ign/pad"])
+def test_main_compare_missing_pad_directory_raises(rasters, folder):
+    missing = rasters.ign_dir.parent / folder
+    shutil.rmtree(missing, ignore_errors=True)
+
+    with pytest.raises(FileNotFoundError, match=rf"directory \({missing}\) doesn't exist.$"):
+        _run(rasters, *(["compare.pad.ign_folder=pad"] if folder == "ign/pad" else []), steps="[pad]")
+    assert not rasters.output_dir.exists()
+
+
+# --- PAD step ---------------------------------------------------------------------------------
+
+
+def test_main_compare_pad_processes_the_rasters_of_a_folder(rasters, caplog):
+    rasters.write_tile(515, 6856)
+    # Other step 2 rasters of the folder are ignored
+    shutil.copy(rasters.ign_file, rasters.ign_dir / rasters.ign_file.name.replace("pad_profile_1m", "cover"))
+
+    with caplog.at_level(logging.INFO):
+        _run(rasters, steps="[pad]")
+
+    assert _reports(rasters) == ["rapport_pad_0513_6856.md", "rapport_pad_0515_6856.md"]
+    processed = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Processing tile")]
+    assert processed == [
+        "Processing tile : Semis_2024_0513_6856_LA93_IGN69_pad_profile_1m",
+        "Processing tile : Semis_2024_0515_6856_LA93_IGN69_pad_profile_1m",
+    ]
+
+
+def test_main_compare_pad_reads_the_ign_folder_of_the_config(rasters):
+    (rasters.ign_dir / "pad").mkdir()
+    rasters.ign_file.rename(rasters.ign_dir / "pad" / rasters.ign_file.name)
+
+    _run(rasters, "compare.pad.ign_folder=pad", steps="[pad]")
+
+    assert _reports(rasters) == ["rapport_pad_0513_6856.md"]
+
+
+def test_main_compare_pad_processes_only_the_input_filename(rasters):
+    rasters.write_tile(515, 6856)
+
+    _run(rasters, "io.input_filename=Semis_2024_0513_6856_LA93_IGN69.laz", steps="[pad]")
+
+    assert _reports(rasters) == ["rapport_pad_0513_6856.md"]
+
+
+def test_main_compare_pad_missing_input_raster_raises(rasters):
+    with pytest.raises(FileNotFoundError, match="Semis_2024_0600_6856_LA93_IGN69_pad_profile_1m.tif"):
+        _run(rasters, "io.input_filename=Semis_2024_0600_6856_LA93_IGN69.laz", steps="[pad]")
+
+
+def test_main_compare_pad_folder_skips_a_tile_without_inrae_raster(rasters, caplog):
+    # First in the alphabetical order: the next tile must still be processed
+    shutil.copy(rasters.ign_file, rasters.ign_dir / "Semis_2024_0500_6856_LA93_IGN69_pad_profile_1m.tif")
+
+    with caplog.at_level(logging.WARNING):
+        _run(rasters, steps="[pad]")
+
+    assert len(caplog.messages) == 1 and "0500_6856" in caplog.messages[0]
+    assert _reports(rasters) == ["rapport_pad_0513_6856.md"]
+
+
+def test_main_compare_pad_input_filename_without_inrae_raster_raises(rasters):
+    shutil.copy(rasters.ign_file, rasters.ign_dir / "Semis_2024_0500_6856_LA93_IGN69_pad_profile_1m.tif")
+
+    with pytest.raises(FileNotFoundError, match="0500_6856"):
+        _run(rasters, "io.input_filename=Semis_2024_0500_6856_LA93_IGN69.laz", steps="[pad]")
+
+
+def test_main_compare_pad_folder_without_raster_logs_a_warning(rasters, caplog):
+    rasters.ign_file.unlink()
+
+    with caplog.at_level(logging.WARNING):
+        _run(rasters, steps="[pad]")
+
+    assert caplog.messages == [
+        f"No *_pad_profile_1m.tif file in the input directory ({rasters.ign_dir}): nothing to process"
+    ]
+
+
+def test_main_compare_pad_does_not_modify_the_inputs(rasters):
+    files = [*rasters.ign_dir.rglob("*.tif"), *rasters.inrae_dir.rglob("*.tif")]
+    before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in files}
+
+    _run(rasters, steps="[pad]")
+
+    assert {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in files} == before
+    assert [*rasters.ign_dir.rglob("*.tif"), *rasters.inrae_dir.rglob("*.tif")] == files
