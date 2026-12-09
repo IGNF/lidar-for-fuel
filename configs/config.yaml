@@ -81,6 +81,25 @@ fuel_metrics:
   m_perrakis: 2.5
   pad_max: 5 # PAD cap (m²/m³) applied when step 3 reads the PAD raster
 
+compare:
+  inrae_dir: null  # directory of the INRAE run, with its preprocessed clouds in preproc/
+  clouds:
+    # Differences IGN - INRAE on the paired points. "inrae": accepted names, the first one found is used (they
+    # depend on the run). "sensor": unknown for the points without trajectory (preprocessing.trajectory.nodata or NaN)
+    dimensions:
+      - {label: "Position X du capteur", ign: X_sensor, inrae: [Easting, X_sensor], sensor: true}
+      - {label: "Position Y du capteur", ign: Y_sensor, inrae: [Northing, Y_sensor], sensor: true}
+      - {label: "Position Z du capteur", ign: Z_sensor, inrae: [Elevation, Z_sensor], sensor: true}
+      - {label: "Z normalisé", ign: h_abg, inrae: [Z]}
+    # Real altitude, used with X and Y to pair the points (Z is the normalized height in the INRAE clouds)
+    ign_altitude: Z
+    inrae_altitude: Zref
+    # Share of the IGN tile that an INRAE tile must cover to be read. The INRAE tiles (500 m) are shifted from the
+    # IGN ones: 4 of them cover about 25 % of the tile each, a few more only a strip of its edges (under 1 %). The
+    # parts of the tile in the INRAE tiles left out are not compared.
+    min_inrae_share: 0.2
+    min_coverage: 0.99  # share of the tile covered by the kept INRAE tiles below which the report warns
+
 dtm:
   download:
     resolution: 0.5 # Pixel size in metres
