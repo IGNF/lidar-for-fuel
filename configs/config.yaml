@@ -127,7 +127,8 @@ compare:
     # mosaic), prefix of the compared bands (whatever the case). "": every band
     product: {ign: fuel_metrics, inrae: fuel_metrics, bands: ""}
     # Names of the INRAE bands named differently from the IGN ones: INRAE name -> IGN name, whatever the case.
-    # Empty ({}): the names are paired as they are
+    # null, or ~compare.fuel_metrics.inrae_names on the command line: the names are paired as they are
+    # (inrae_names={} does not empty the table: Hydra merges the dicts)
     inrae_names: {FL_k1.NA: FL_k1, FL_k2.NA: FL_k2}
     # As for the pad step
     min_inrae_share: 0.2

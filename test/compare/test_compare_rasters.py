@@ -260,16 +260,17 @@ def test_compare_rasters_tile_without_inrae_raster_raises(rasters):
 
 
 @pytest.mark.parametrize(
-    "left, pixel, message",
+    "left, top, pixel, message",
     [
-        (512999.75, 5.0, "pixel size"),
-        (512999.70, 10.0, "not aligned"),
+        (512999.75, 6855496.75, 5.0, "pixel size"),
+        (512999.70, 6855496.75, 10.0, "not aligned"),
+        (512999.75, 6855496.70, 10.0, "not aligned"),  # shifted in Y
     ],
 )
-def test_compare_rasters_other_grid_raises(rasters, left, pixel, message):
+def test_compare_rasters_other_grid_raises(rasters, left, top, pixel, message):
     path = rasters.pad_dir / "513000_6855497_pad_1m.tif"
     size = int(500 / pixel)
-    rasters.write_raster(path, left, 6855496.75, size, size, rasters.inrae_bands(), pixel=pixel)
+    rasters.write_raster(path, left, top, size, size, rasters.inrae_bands(), pixel=pixel)
 
     with pytest.raises(ValueError, match=rf"{path.name}.*{message}"):
         _compare(rasters)
@@ -412,3 +413,19 @@ def test_compare_rasters_bands_empty_on_one_side_or_both(rasters):
     assert result.empty_ign == ["PAD_1_0", "PAD_1_2"]
     assert result.empty_inrae == ["PAD_1_0", "PAD_1_1"]
     assert all(len(result.values[band][0]) == 0 for band in rasters.bands)
+
+
+def test_compare_rasters_band_zero_on_both_sides_is_not_empty(rasters):
+    # As the high PAD strata without vegetation: values at 0, not missing values
+    def zero(x, y):
+        return np.zeros(x.shape)
+
+    ign, inrae = rasters.ign_bands(), rasters.inrae_bands()
+    ign["PAD_1_2"] = inrae["pad_1_2"] = zero
+    rasters.write_tile(513, 6856, ign=ign, inrae=inrae)
+
+    result = _compare(rasters)
+
+    assert "PAD_1_2" in result.bands
+    assert (result.empty_ign, result.empty_inrae) == ([], [])
+    assert len(result.values["PAD_1_2"][0]) == 0
