@@ -92,7 +92,8 @@ compare:
     ign_folder: preprocessed
     inrae_folder: preproc
     # Differences IGN - INRAE on the paired points. "inrae": accepted names, the first one found is used (they
-    # depend on the run). "sensor": unknown for the points without trajectory (preprocessing.trajectory.nodata or NaN)
+    # depend on the run). "sensor": unknown for the points without trajectory (IGN: preprocessing.trajectory.nodata
+    # or NaN; INRAE: 0 or NaN)
     dimensions:
       - {label: "Position X du capteur", ign: X_sensor, inrae: [Easting, X_sensor], sensor: true}
       - {label: "Position Y du capteur", ign: Y_sensor, inrae: [Northing, Y_sensor], sensor: true}

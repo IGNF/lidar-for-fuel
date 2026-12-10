@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 
 _CHUNK_SIZE = 2_000_000  # number of points decompressed at a time when reading a cloud, to limit the memory used
 _Z_BITS, _Y_BITS = 24, 17  # bits of Z and Y (cm) in the position key used to pair the points
+_INRAE_TRAJECTORY_NODATA = 0  # sensor of the INRAE points without trajectory (or NaN), whatever the IGN nodata
+_SCALED = {"X": "x", "Y": "y", "Z": "z"}  # LAS coordinates: points["X"] is the unscaled integer
 
 
 @dataclass(frozen=True)
@@ -36,13 +38,20 @@ def dimensions_from_config(dimensions: list) -> list[Dimension]:
     """Dimensions of config.compare.clouds.dimensions.
 
     Args:
-        dimensions (list): Entries with the keys `label`, `ign`, `inrae` (list of names) and optionally `sensor`.
+        dimensions (list): Entries with the keys `label`, `ign`, `inrae` (a name or a list of names) and optionally
+            `sensor`.
 
     Returns:
         list[Dimension]: the dimensions, in the order of the config.
     """
     return [
-        Dimension(label=d["label"], ign=d["ign"], inrae=tuple(d["inrae"]), sensor=bool(d.get("sensor", False)))
+        Dimension(
+            label=d["label"],
+            ign=d["ign"],
+            # A single name is not split into its letters
+            inrae=(d["inrae"],) if isinstance(d["inrae"], str) else tuple(d["inrae"]),
+            sensor=bool(d.get("sensor", False)),
+        )
         for d in dimensions
     ]
 
@@ -196,7 +205,7 @@ def _find_dimension(header: laspy.LasHeader, names: tuple[str, ...], path: Path)
 
 
 def _read_dimension(points: laspy.ScaleAwarePointRecord, name: str) -> np.ndarray:
-    return np.asarray(points.z if name == "Z" else points[name])  # points["Z"] is the unscaled integer
+    return np.asarray(getattr(points, _SCALED[name]) if name in _SCALED else points[name])
 
 
 def _to_cm(values: np.ndarray) -> np.ndarray:
@@ -245,8 +254,8 @@ def read_points(
             # One int64 per position, so that pairing is a sort of integers
             keys.append(((x[inside] - xmin) << (_Y_BITS + _Z_BITS)) | ((y[inside] - ymin) << _Z_BITS) | z)
             classes.append(np.asarray(chunk.classification)[inside].astype(np.uint8))
-            # One column per compared dimension
-            values.append(np.column_stack([_read_dimension(chunk, name)[inside] for name in names]))
+            # One column per compared dimension, in float: NaN for the unknown sensor, no wrap of unsigned integers
+            values.append(np.column_stack([_read_dimension(chunk, name)[inside] for name in names]).astype(np.float64))
     if not keys:
         return Points(np.empty(0, np.int64), np.empty(0, np.uint8), np.empty((0, len(dimensions))))
     return Points(np.concatenate(keys), np.concatenate(classes), np.concatenate(values))
@@ -301,7 +310,8 @@ def compare_clouds(
         inrae_altitude (str): Dimension of the real altitude in the INRAE clouds.
         min_coverage (float): Share of the tile (0 to 1) below which a partial INRAE coverage is logged.
         trajectory_nodata (float): Value of the sensor dimensions for the IGN points without trajectory.
-            Default: 0.
+            Default: 0. The INRAE points without trajectory are at 0, whatever this value. NaN means no trajectory
+            on both sides.
 
     Raises:
         ValueError: If the tile is too large for the position key.
@@ -337,9 +347,12 @@ def compare_clouds(
         class_counts["IGN"] += np.bincount(ign.classification, minlength=256)
         class_counts["INRAE"] += np.bincount(inrae.classification, minlength=256)
         # Points without trajectory (sensor at nodata or NaN): sensor set to NaN, left out of the statistics
-        for producer, points in (("IGN", ign), ("INRAE", inrae)):
+        for producer, points, nodata in (
+            ("IGN", ign, trajectory_nodata),
+            ("INRAE", inrae, _INRAE_TRAJECTORY_NODATA),
+        ):
             position = points.values[:, sensor]
-            unknown_sensor = ((position == trajectory_nodata) | np.isnan(position)).all(axis=1) & sensor.any()
+            unknown_sensor = ((position == nodata) | np.isnan(position)).all(axis=1) & sensor.any()
             points.values[np.ix_(unknown_sensor, sensor)] = np.nan
             without_trajectory[producer] += int(unknown_sensor.sum())
         in_ign, in_inrae, ambiguous_ign, ambiguous_inrae = match_keys(ign.key, inrae.key)
