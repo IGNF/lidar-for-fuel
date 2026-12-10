@@ -153,6 +153,26 @@ def test_main_compare_missing_directory_raises(clouds, key, folder):
     assert not clouds.output_dir.exists()
 
 
+def test_main_compare_clouds_reads_the_folders_of_the_config(clouds):
+    clouds.preproc_ign_dir.rename(clouds.ign_dir / "nuages")
+    clouds.preproc_inrae_dir.rename(clouds.inrae_dir / "nuages_inrae")
+
+    _run(clouds, "compare.clouds.ign_folder=nuages", "compare.clouds.inrae_folder=nuages_inrae")
+
+    assert _reports(clouds) == ["rapport_nuages_0513_6856.md"]
+
+
+def test_main_compare_clouds_null_folders_read_the_directories(clouds):
+    for folder, directory in ((clouds.preproc_ign_dir, clouds.ign_dir), (clouds.preproc_inrae_dir, clouds.inrae_dir)):
+        for path in folder.iterdir():
+            path.rename(directory / path.name)
+        folder.rmdir()
+
+    _run(clouds, "compare.clouds.ign_folder=null", "compare.clouds.inrae_folder=null")
+
+    assert _reports(clouds) == ["rapport_nuages_0513_6856.md"]
+
+
 def test_main_compare_missing_preproc_directory_raises(clouds):
     shutil.rmtree(clouds.preproc_inrae_dir)
 
@@ -216,11 +236,21 @@ def test_main_compare_pad_processes_the_rasters_of_a_folder(rasters, caplog):
     ]
 
 
-def test_main_compare_pad_reads_the_ign_folder_of_the_config(rasters):
+def test_main_compare_pad_reads_the_folders_of_the_config(rasters):
     (rasters.ign_dir / "pad").mkdir()
     rasters.ign_file.rename(rasters.ign_dir / "pad" / rasters.ign_file.name)
+    rasters.pad_dir.rename(rasters.inrae_dir / "rasters")
 
-    _run(rasters, "compare.pad.ign_folder=pad", steps="[pad]")
+    _run(rasters, "compare.pad.ign_folder=pad", "compare.pad.inrae_folder=rasters", steps="[pad]")
+
+    assert _reports(rasters) == ["rapport_pad_0513_6856.md"]
+
+
+def test_main_compare_pad_null_inrae_folder_reads_the_inrae_dir(rasters):
+    for path in rasters.pad_dir.iterdir():
+        path.rename(rasters.inrae_dir / path.name)
+
+    _run(rasters, "compare.pad.inrae_folder=null", steps="[pad]")
 
     assert _reports(rasters) == ["rapport_pad_0513_6856.md"]
 

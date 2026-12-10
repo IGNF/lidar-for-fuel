@@ -1,7 +1,8 @@
 # For launching the comparison of the IGN data with the INRAE reference, tile by tile
 # io.input_dir is the IGN directory, compare.inrae_dir the directory of the INRAE run. compare.steps chooses the
 # compared steps: "clouds" (preprocessed/ of the IGN directory with preproc/ of the INRAE run) and "pad" (the
-# *_pad_profile_1m.tif of the IGN directory, or of its compare.pad.ign_folder, with pad_1m/ of the INRAE run).
+# *_pad_profile_1m.tif of the IGN directory with pad_1m/ of the INRAE run). The folders of each step are set by
+# compare.<step>.ign_folder and compare.<step>.inrae_folder (null: the directory itself).
 # Every tile is compared; add io.input_filename=<name>.laz to compare one.
 python -m lidar_for_fuel.main_compare \
   io.input_dir=<IGN directory> \

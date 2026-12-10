@@ -27,19 +27,17 @@ from lidar_for_fuel.compare.compare_rasters import (
 
 logger = logging.getLogger(__name__)
 
-# Folders of the preprocessed clouds, in the IGN directory and in the directory of the INRAE run
-_IGN_CLOUDS_FOLDER = "preprocessed"
-_INRAE_CLOUDS_FOLDER = "preproc"
+
+def _folder(directory: str, folder: str | None) -> Path:
+    """`folder` in `directory`, or `directory` itself if `folder` is null."""
+    return Path(directory) / folder if folder else Path(directory)
 
 
 def _step_directories(config: DictConfig, step: str) -> tuple[Path, Path]:
-    """IGN and INRAE folders read by a step."""
-    input_dir, inrae_dir = Path(config.io.input_dir), Path(config.compare.inrae_dir)
-    if step == "clouds":
-        return input_dir / _IGN_CLOUDS_FOLDER, inrae_dir / _INRAE_CLOUDS_FOLDER
-    pad = config.compare.pad
-    ign_dir = input_dir / pad.ign_folder if pad.ign_folder else input_dir
-    return ign_dir, inrae_dir / pad.product.inrae
+    """IGN and INRAE folders read by a step: `ign_folder` in `io.input_dir` and `inrae_folder` in
+    `compare.inrae_dir`, from the section of the step in `compare`."""
+    section = config.compare[step]
+    return _folder(config.io.input_dir, section.ign_folder), _folder(config.compare.inrae_dir, section.inrae_folder)
 
 
 def _compare_clouds_step(config: DictConfig, ign_dir: Path, inrae_dir: Path, output_dir: Path) -> None:
@@ -113,9 +111,12 @@ def main(config: DictConfig):
     """Compare the IGN data with the INRAE ones, for each step of `compare.steps`, and write a report per tile
     and per step.
 
-    - "clouds": the preprocessed clouds of `<io.input_dir>/preprocessed/` with those of `<compare.inrae_dir>/preproc/`.
-    - "pad": the `*_pad_profile_1m.tif` rasters of `<io.input_dir>/<compare.pad.ign_folder>` (`io.input_dir` if
-      `ign_folder` is null) with the rasters of `<compare.inrae_dir>/pad_1m/`.
+    - "clouds": the preprocessed clouds of `<io.input_dir>/<compare.clouds.ign_folder>` with those of
+      `<compare.inrae_dir>/<compare.clouds.inrae_folder>` (`preprocessed/` and `preproc/` by default).
+    - "pad": the `*_pad_profile_1m.tif` rasters of `<io.input_dir>/<compare.pad.ign_folder>` with those of
+      `<compare.inrae_dir>/<compare.pad.inrae_folder>` (`io.input_dir` itself and `pad_1m/` by default).
+
+    A null `ign_folder` or `inrae_folder` means `io.input_dir` or `compare.inrae_dir` itself.
 
     It can run either on a single tile (`io.input_filename`, the name of the IGN cloud: the raster of the "pad" step
     is `<stem of io.input_filename>_pad_profile_1m.tif`), or on all the tiles of the IGN folders.
