@@ -27,13 +27,22 @@ def test_compare_pad_real_tile(tmp_path):
     [match] = match_rasters([ign_file], inrae_files, 1000, 0.2)
     result = compare_rasters(match, band_prefix="PAD_1_", min_coverage=0.99)
 
-    assert (len(match.inrae_files), len(match.left_out)) == (4, 0)
+    # The INRAE rasters (510 m) overlap: the others only touch a strip of the edges of the tile
+    assert len(match.inrae_files) == 4
+    assert [path.name for path in match.left_out] == [
+        "485000_6241497_pad_1m.tif",
+        "485500_6241497_pad_1m.tif",
+        "486000_6240497_pad_1m.tif",
+        "486000_6240997_pad_1m.tif",
+        "486000_6241497_pad_1m.tif",
+    ]
     assert match.coverage == pytest.approx(999.75 * 996.75 / 1e6)
     assert (len(result.bands), result.ign_only, result.inrae_only) == (60, [], [])
     s = band_statistics(*result.values["PAD_1_0"])
     assert s["n"] == 9_797
-    assert (s["moy_ign"], s["moy_inrae"]) == pytest.approx((0.6926, 0.8587), rel=1e-3)
-    assert (s["pente"], s["r2"]) == pytest.approx((1.746, 0.739), rel=1e-3)
+    # IGN PAD written raw since step 2 no longer caps it at 5, as R
+    assert (s["moy_ign"], s["moy_inrae"]) == pytest.approx((0.8679, 0.8587), rel=1e-3)
+    assert (s["pente"], s["r2"]) == pytest.approx((0.9927, 0.9993), rel=1e-3)
     s = band_statistics(*result.values["PAD_1_10"])
     assert s["n"] == 4_262
     assert s["r2"] == pytest.approx(0.9987, rel=1e-3)
@@ -41,4 +50,4 @@ def test_compare_pad_real_tile(tmp_path):
     text = write_report(result, tmp_path, min_coverage=0.99).read_text(encoding="utf-8")
     assert "- Part de la dalle comparée : 99,650 %, couverte par les rasters INRAE gardés" in text
     assert "Attention" not in text
-    assert "| PAD_1_0 | 9797 | 0,6926 | 0,8587 |" in text
+    assert "| PAD_1_0 | 9797 | 0,8679 | 0,8587 |" in text
