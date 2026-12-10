@@ -327,3 +327,88 @@ def test_band_statistics_empty_band():
 
 def test_band_statistics_zero_inrae_mean():
     assert np.isnan(band_statistics(np.array([1.0, -1.0]), np.array([1.0, -1.0]))["biais_relatif"])
+
+
+# --- INRAE names ------------------------------------------------------------------------------
+
+
+def _renamed_inrae(rasters, name="PAD_1_1.NA"):
+    """INRAE rasters whose band pad_1_1 is named `name`."""
+    inrae = rasters.inrae_bands()
+    inrae[name] = inrae.pop("pad_1_1")
+    rasters.write_tile(513, 6856, inrae=inrae)
+
+
+def test_compare_rasters_renames_the_inrae_bands(rasters):
+    _renamed_inrae(rasters)
+
+    result = compare_rasters(
+        _match(rasters), band_prefix="PAD_1_", min_coverage=MIN_COVERAGE, inrae_names={"Pad_1_1.na": "PAD_1_1"}
+    )
+
+    assert result.bands == rasters.bands
+    assert (result.ign_only, result.inrae_only) == ([], [])
+    assert result.renamed == {"PAD_1_1.NA": "PAD_1_1"}
+    s = band_statistics(*result.values["PAD_1_1"])
+    assert (s["n"], s["pente"], s["ordonnee"]) == pytest.approx((N_INSIDE, 2, 1), rel=1e-5)
+
+
+@pytest.mark.parametrize("inrae_names", [None, {}], ids=["no table", "empty table"])
+def test_compare_rasters_without_inrae_names_pairs_the_names_as_they_are(rasters, inrae_names):
+    _renamed_inrae(rasters)
+
+    result = compare_rasters(_match(rasters), band_prefix="PAD_1_", min_coverage=MIN_COVERAGE, inrae_names=inrae_names)
+
+    assert result.bands == ["PAD_1_0", "PAD_1_2"]
+    assert (result.ign_only, result.inrae_only) == (["PAD_1_1"], ["PAD_1_1.NA"])
+    assert result.renamed == {}
+
+
+def test_compare_rasters_renaming_to_a_band_absent_from_the_ign_raster_is_not_listed(rasters):
+    _renamed_inrae(rasters)
+
+    result = compare_rasters(
+        _match(rasters), band_prefix="PAD_1_", min_coverage=MIN_COVERAGE, inrae_names={"PAD_1_1.NA": "PAD_1_9"}
+    )
+
+    assert result.bands == ["PAD_1_0", "PAD_1_2"]
+    assert (result.ign_only, result.inrae_only) == (["PAD_1_1"], ["PAD_1_1.NA"])
+    assert result.renamed == {}
+
+
+def test_compare_rasters_inrae_name_absent_is_not_renamed(rasters):
+    result = compare_rasters(
+        _match(rasters), band_prefix="PAD_1_", min_coverage=MIN_COVERAGE, inrae_names={"FL_k1.NA": "FL_k1"}
+    )
+
+    assert result.bands == rasters.bands
+    assert result.renamed == {}
+
+
+# --- Empty bands ------------------------------------------------------------------------------
+
+
+def test_compare_rasters_no_empty_band(rasters):
+    result = _compare(rasters)
+
+    assert (result.empty_ign, result.empty_inrae) == ([], [])
+
+
+def test_compare_rasters_bands_empty_on_one_side_or_both(rasters):
+    def nan(x, y):
+        return np.full(x.shape, np.nan)
+
+    ign = rasters.ign_bands()
+    ign["PAD_1_0"] = nan
+    # Values only in the first column, which crosses the west edge of the tile: empty on the compared pixels
+    ign["PAD_1_2"] = lambda x, y: np.where(x < 513000, 1.0, np.nan)
+    inrae = rasters.inrae_bands()
+    inrae["pad_1_0"] = inrae["pad_1_1"] = nan
+    rasters.write_tile(513, 6856, ign=ign, inrae=inrae)
+
+    result = _compare(rasters)
+
+    assert result.bands == rasters.bands  # still compared
+    assert result.empty_ign == ["PAD_1_0", "PAD_1_2"]
+    assert result.empty_inrae == ["PAD_1_0", "PAD_1_1"]
+    assert all(len(result.values[band][0]) == 0 for band in rasters.bands)

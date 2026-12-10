@@ -94,3 +94,44 @@ def test_plot_density_one_plot_per_band_with_pixels(rasters, tmp_path, monkeypat
 
     assert titles == ["PAD_1_0 (n = 9801)", "PAD_1_2 (n = 3)"]
     assert (tmp_path / "figure.png").stat().st_size > 0
+
+
+def test_write_report_without_renamed_nor_empty_band(rasters):
+    text = _report(rasters)
+
+    assert "- Vides côté IGN : aucune" in text
+    assert "- Vides côté INRAE : aucune" in text
+    assert "renommées" not in text  # no table of INRAE names: the PAD report is unchanged
+
+
+def test_write_report_renamed_and_empty_bands(rasters):
+    result = _result(rasters)
+    result.renamed = {"FL_k1.NA": "FL_k1", "FL_k2.NA": "FL_k2"}
+    result.empty_ign = ["PAD_1_2"]
+    result.empty_inrae = ["PAD_1_1", "PAD_1_2"]
+    for band in ("PAD_1_1", "PAD_1_2"):
+        result.values[band] = (np.empty(0, np.float32), np.empty(0, np.float32))
+
+    text = _report(rasters, result)
+
+    assert "- Bandes INRAE renommées : `FL_k1.NA` → `FL_k1`, `FL_k2.NA` → `FL_k2`" in text
+    assert "- Vides côté IGN : PAD_1_2" in text
+    assert "- Vides côté INRAE : PAD_1_1, PAD_1_2" in text
+    # Still in the table
+    assert "| PAD_1_1 | 0 | — | — | — | — | — | — | — | — | — |" in text
+    assert "| PAD_1_2 | 0 | — | — | — | — | — | — | — | — | — |" in text
+
+
+def test_write_report_name_and_title(rasters):
+    report = write_report(
+        _result(rasters),
+        rasters.output_dir,
+        min_coverage=MIN_COVERAGE,
+        name="metriques",
+        title="Étape 3 : métriques de combustible",
+    )
+
+    assert report.name == f"rapport_metriques_{rasters.tile}.md"
+    text = report.read_text(encoding="utf-8")
+    assert text.startswith(f"# Étape 3 : métriques de combustible — dalle {rasters.tile}\n")
+    assert f"](nuages_metriques_{rasters.tile}.png)" in text

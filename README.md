@@ -53,7 +53,7 @@ Example: [scripts/example_launch_fuel_metrics.sh](scripts/example_launch_fuel_me
 python -m lidar_for_fuel.main_compare io.input_dir=<IGN dir> io.output_dir=<output dir> compare.inrae_dir=<INRAE run dir>
 ```
 
-Compares the IGN data with those of an INRAE run, tile by tile, for each step of `compare.steps` (`[clouds, pad]` by default; e.g. `"compare.steps=[pad]"` for step 2 only). The folders read by the chosen steps are checked before the first one runs.
+Compares the IGN data with those of an INRAE run, tile by tile, for each step of `compare.steps` (`[clouds, pad, fuel_metrics]` by default; e.g. `"compare.steps=[pad]"` for step 2 only). The folders read by the chosen steps are checked before the first one runs.
 
 #### Step 1: preprocessed clouds (`clouds`)
 
@@ -72,6 +72,16 @@ Compares the `pad_profile_1m` rasters of the IGN with the `pad_1m` rasters of an
 - **Compared pixels**: entirely inside the IGN tile and the part of a kept INRAE raster, valid on both sides, and not 0 on both sides. The bands are paired by name, whatever the case; a band on one side only is listed and not compared.
 - **Output**: for each tile, `<output dir>/<tile>/rapport_pad_<tile>.md` (in French) and its figure `nuages_pad_<tile>.png`: per band, n, means, bias, relative bias, MAE, RMSE, slope, intercept and R² of the fitted line INRAE = slope × IGN + intercept, and a density plot per band with compared pixels. A tile without INRAE raster is skipped with a warning.
 - **Parameters**: the `compare.pad` section of the config: `ign_folder` and `inrae_folder`, `product` (suffixes of the IGN and INRAE rasters, prefix of the compared bands), `min_inrae_share` (20 %) and `min_coverage` (99 %).
+- **Empty bands**: a compared band without any value on the IGN side, or on the INRAE side, on the part of the tile covered by the kept INRAE rasters stays in the table with n = 0 and "—", and is listed as empty on that side.
+
+#### Step 3: fuel metrics (`fuel_metrics`)
+
+Compares the `fuel_metrics` rasters of the IGN with those of an INRAE run, band by band, with the method of step 2 (pairing, grid, compared pixels, statistics, density plots).
+
+- **Input**: the `*_fuel_metrics.tif` files of `<IGN dir>/<compare.fuel_metrics.ign_folder>` (`<IGN dir>` itself by default), or only `<stem of io.input_filename>_fuel_metrics.tif` if `io.input_filename` is set, and the `*_fuel_metrics.tif` rasters (INRAE tiles) of `<INRAE run dir>/<compare.fuel_metrics.inrae_folder>` (`fuel_metrics/`), not the `fuel_metrics.tif` mosaic. Every band is compared (45 with the default config).
+- **Band names**: the INRAE bands listed in `compare.fuel_metrics.inrae_names` (INRAE name -> IGN name, whatever the case) are given their IGN name before the pairing: `FL_k1.NA` and `FL_k2.NA` by default. The renamed bands are listed in the report. Without this table, the names are paired as they are: use `~compare.fuel_metrics.inrae_names` or `compare.fuel_metrics.inrae_names=null` on the command line to pair the names as they are (`compare.fuel_metrics.inrae_names={}` does not empty the table: Hydra merges dicts). The categorical metrics (`ProfType*`) are compared as the others.
+- **Output**: for each tile, `<output dir>/<tile>/rapport_metriques_<tile>.md` (in French) and its figure `nuages_metriques_<tile>.png`, as for step 2. The bands empty on a side are listed.
+- **Parameters**: the `compare.fuel_metrics` section of the config: as `compare.pad`, plus `inrae_names`.
 
 Example: [scripts/example_launch_compare.sh](scripts/example_launch_compare.sh).
 

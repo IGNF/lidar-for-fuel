@@ -134,6 +134,16 @@ def write_report(
         f"- Bandes comparées : {len(result.bands)}",
         f"- IGN seul, non comparées : {', '.join(result.ign_only) or 'aucune'}",
         f"- INRAE seul, non comparées : {', '.join(result.inrae_only) or 'aucune'}",
+    ]
+    if result.renamed:
+        renamed = ", ".join(f"`{inrae}` → `{ign}`" for inrae, ign in result.renamed.items())
+        lines.append(f"- Bandes INRAE renommées : {renamed}")
+    lines += [
+        f"- Vides côté IGN : {', '.join(result.empty_ign) or 'aucune'}",
+        f"- Vides côté INRAE : {', '.join(result.empty_inrae) or 'aucune'}",
+        "",
+        "Bande vide d'un côté : aucune valeur de ce côté sur la part de la dalle couverte par les rasters INRAE "
+        "gardés. Elle reste dans le tableau, avec n = 0.",
         "",
         "## Statistiques par bande",
         "",

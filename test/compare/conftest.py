@@ -181,13 +181,16 @@ def inrae_bands(names=IGN_BANDS) -> dict:
     return bands
 
 
-def write_tile_rasters(ign_dir: Path, pad_dir: Path, x_km: int, y_km: int, ign=None, inrae=None) -> Path:
+def write_tile_rasters(
+    ign_dir: Path, pad_dir: Path, x_km: int, y_km: int, ign=None, inrae=None, product=("pad_profile_1m", "pad_1m")
+) -> Path:
     """IGN raster of a tile on the COSIA grid (100 × 100 px, origin 0.25 m west and 6.75 m north of the tile, as in
-    the real data), and the 4 INRAE rasters of 50 × 50 px that cover it, on the same grid."""
+    the real data), and the 4 INRAE rasters of 50 × 50 px that cover it, on the same grid. `product`: suffixes of
+    the IGN and INRAE rasters."""
     xmin, ymax = x_km * 1000, y_km * 1000
     left, top = xmin - 0.25, ymax + 6.75
     ign_file = _write_raster(
-        ign_dir / f"Semis_2024_{x_km:04d}_{y_km:04d}_LA93_IGN69_pad_profile_1m.tif",
+        ign_dir / f"Semis_2024_{x_km:04d}_{y_km:04d}_LA93_IGN69_{product[0]}.tif",
         left,
         top,
         100,
@@ -196,7 +199,7 @@ def write_tile_rasters(ign_dir: Path, pad_dir: Path, x_km: int, y_km: int, ign=N
     )
     for dx in (0, 500):
         for inrae_top in (top - 10, top - 510):  # ymax - 3.25 and ymax - 503.25, named as in the real data
-            name = f"{xmin + dx}_{round(inrae_top)}_pad_1m.tif"
+            name = f"{xmin + dx}_{round(inrae_top)}_{product[1]}.tif"
             _write_raster(pad_dir / name, left + dx, inrae_top, 50, 50, inrae or inrae_bands())
     return ign_file
 
@@ -231,4 +234,44 @@ def rasters(tmp_path):
         inrae_bands=inrae_bands,
         write_tile=lambda x_km, y_km, **kwargs: write_tile_rasters(ign_dir, pad_dir, x_km, y_km, **kwargs),
         write_raster=_write_raster,
+    )
+
+
+# Fuel metrics: FL_k1 is named FL_k1.NA in the INRAE rasters, CBD_cbh is empty there
+METRICS = ("fuel_metrics", "fuel_metrics")
+METRIC_BANDS = ["CLFL", "FL_k1", "CBD_cbh"]
+
+
+def metric_bands() -> dict:
+    return {name: (lambda x, y, b=b: pixel_value(x, y, b)) for b, name in enumerate(METRIC_BANDS)}
+
+
+def inrae_metric_bands() -> dict:
+    return {
+        "CLFL": lambda x, y: inrae_value(pixel_value(x, y, 0), 0),
+        "FL_k1.NA": lambda x, y: inrae_value(pixel_value(x, y, 1), 1),
+        "CBD_cbh": lambda x, y: np.full(x.shape, np.nan),
+    }
+
+
+@pytest.fixture
+def metrics(tmp_path):
+    """Fuel metrics of the tile 0513_6856: the IGN raster in the IGN directory, the 4 INRAE rasters that cover it in
+    `fuel_metrics/` of the INRAE directory."""
+    ign_dir, inrae_dir = tmp_path / "ign", tmp_path / "inrae"
+    metrics_dir = inrae_dir / "fuel_metrics"
+
+    def write_tile(x_km, y_km):
+        return write_tile_rasters(
+            ign_dir, metrics_dir, x_km, y_km, ign=metric_bands(), inrae=inrae_metric_bands(), product=METRICS
+        )
+
+    return SimpleNamespace(
+        tile=TILE,
+        ign_dir=ign_dir,
+        inrae_dir=inrae_dir,
+        metrics_dir=metrics_dir,
+        ign_file=write_tile(513, 6856),
+        output_dir=tmp_path / "out",
+        write_tile=write_tile,
     )

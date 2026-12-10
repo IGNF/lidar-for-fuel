@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """
 Main script for comparing the IGN data with the INRAE reference, tile by tile.
-Compares the preprocessed point clouds (step 1) and the PAD profiles of 1 m (step 2) of a single tile or of all the
-tiles of a directory.
+Compares the preprocessed point clouds (step 1), the PAD profiles of 1 m (step 2) and the fuel metrics (step 3) of a
+single tile or of all the tiles of a directory.
 """
 
 import logging
 import os
+from functools import partial
 from pathlib import Path
 
 import hydra
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 
 from lidar_for_fuel.compare import report_clouds, report_rasters
 from lidar_for_fuel.compare.compare_clouds import (
@@ -71,10 +72,24 @@ def _compare_clouds_step(config: DictConfig, ign_dir: Path, inrae_dir: Path, out
         logger.info("Report written: %s", report)
 
 
-def _compare_pad_step(config: DictConfig, ign_dir: Path, inrae_dir: Path, output_dir: Path) -> None:
-    """Step 2: compare the PAD profiles of 1 m of each tile, band by band."""
-    pad = config.compare.pad
-    product = pad.product
+def _compare_raster_step(
+    config: DictConfig, ign_dir: Path, inrae_dir: Path, output_dir: Path, step: str, name: str, title: str
+) -> None:
+    """Raster step (steps 2 and 3): compare the IGN raster of each tile with the INRAE ones, band by band.
+
+    Args:
+        config (DictConfig): hydra configuration.
+        ign_dir (Path): Folder of the IGN rasters.
+        inrae_dir (Path): Folder of the INRAE rasters.
+        output_dir (Path): Output directory.
+        step (str): Step, and its section in `config.compare`.
+        name (str): Name of the compared product in the file names of the reports.
+        title (str): Title of the reports.
+    """
+    section = config.compare[step]
+    product = section.product
+    inrae_names = section.get("inrae_names")
+    inrae_names = OmegaConf.to_container(inrae_names, resolve=True) if inrae_names else None
     suffix = f"_{product.ign}.tif"
     if config.io.input_filename:
         ign_files = [ign_dir / f"{Path(config.io.input_filename).stem}{suffix}"]
@@ -87,23 +102,33 @@ def _compare_pad_step(config: DictConfig, ign_dir: Path, inrae_dir: Path, output
 
     # Headers only: which INRAE rasters touch each IGN tile
     inrae_files = sorted(inrae_dir.glob(f"*_{product.inrae}.tif"))
-    matches = match_rasters(ign_files, inrae_files, config.tile_geometry.tile_width, pad.min_inrae_share)
+    matches = match_rasters(ign_files, inrae_files, config.tile_geometry.tile_width, section.min_inrae_share)
 
     for match in matches:
         logger.info("Processing tile : %s", match.ign_file.stem)
         try:
-            result = compare_rasters(match, band_prefix=product.bands, min_coverage=pad.min_coverage)
+            result = compare_rasters(
+                match, band_prefix=product.bands, min_coverage=section.min_coverage, inrae_names=inrae_names
+            )
         except MissingInraeRasterError as error:
             if config.io.input_filename:  # the only tile asked for
                 raise
             logger.warning("%s: tile skipped", error)
             continue
-        report = report_rasters.write_report(result, output_dir, min_coverage=pad.min_coverage)
+        report = report_rasters.write_report(
+            result, output_dir, min_coverage=section.min_coverage, name=name, title=title
+        )
         logger.info("Report written: %s", report)
 
 
 # Function of each step of config.compare.steps
-_STEPS = {"clouds": _compare_clouds_step, "pad": _compare_pad_step}
+_STEPS = {
+    "clouds": _compare_clouds_step,
+    "pad": partial(_compare_raster_step, step="pad", name="pad", title="Étape 2 : profils PAD 1 m"),
+    "fuel_metrics": partial(
+        _compare_raster_step, step="fuel_metrics", name="metriques", title="Étape 3 : métriques de combustible"
+    ),
+}
 
 
 @hydra.main(config_path="../configs/", config_name="config.yaml", version_base="1.2")
@@ -115,11 +140,16 @@ def main(config: DictConfig):
       `<compare.inrae_dir>/<compare.clouds.inrae_folder>` (`preprocessed/` and `preproc/` by default).
     - "pad": the `*_pad_profile_1m.tif` rasters of `<io.input_dir>/<compare.pad.ign_folder>` with those of
       `<compare.inrae_dir>/<compare.pad.inrae_folder>` (`io.input_dir` itself and `pad_1m/` by default).
+    - "fuel_metrics": the `*_fuel_metrics.tif` rasters of `<io.input_dir>/<compare.fuel_metrics.ign_folder>` with
+      those of `<compare.inrae_dir>/<compare.fuel_metrics.inrae_folder>` (`io.input_dir` itself and
+      `fuel_metrics/` by default), every band, after the INRAE bands of `compare.fuel_metrics.inrae_names` are
+      given their IGN name.
 
     A null `ign_folder` or `inrae_folder` means `io.input_dir` or `compare.inrae_dir` itself.
 
-    It can run either on a single tile (`io.input_filename`, the name of the IGN cloud: the raster of the "pad" step
-    is `<stem of io.input_filename>_pad_profile_1m.tif`), or on all the tiles of the IGN folders.
+    It can run either on a single tile (`io.input_filename`, the name of the IGN cloud: the raster of a raster step
+    is `<stem of io.input_filename>_<compare.<step>.product.ign>.tif`, e.g. `_pad_profile_1m.tif`), or on all the
+    tiles of the IGN folders.
 
     Args:
         config (DictConfig): hydra configuration (configs/config.yaml by default).

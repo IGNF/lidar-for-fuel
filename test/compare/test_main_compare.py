@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 from hydra import compose, initialize
 
+from lidar_for_fuel.compare.compare_rasters import MissingInraeRasterError
 from lidar_for_fuel.main_compare import main
 
 
@@ -190,8 +191,8 @@ def test_main_compare_runs_the_steps_of_the_config(clouds, rasters):
     assert _reports(clouds) == ["rapport_nuages_0513_6856.md", "rapport_pad_0513_6856.md"]
 
 
-def test_main_compare_runs_both_steps_by_default():
-    assert list(_config().compare.steps) == ["clouds", "pad"]
+def test_main_compare_runs_the_three_steps_by_default():
+    assert list(_config().compare.steps) == ["clouds", "pad", "fuel_metrics"]
 
 
 def test_main_compare_unknown_step_raises(clouds):
@@ -305,3 +306,98 @@ def test_main_compare_pad_does_not_modify_the_inputs(rasters):
 
     assert {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in files} == before
     assert [*rasters.ign_dir.rglob("*.tif"), *rasters.inrae_dir.rglob("*.tif")] == files
+
+
+# --- Fuel metrics step ------------------------------------------------------------------------
+
+
+def _metrics_report(data):
+    return (data.output_dir / data.tile / f"rapport_metriques_{data.tile}.md").read_text(encoding="utf-8")
+
+
+def test_main_compare_fuel_metrics_processes_only_the_input_filename(metrics):
+    metrics.write_tile(515, 6856)
+
+    _run(metrics, "io.input_filename=Semis_2024_0513_6856_LA93_IGN69.laz", steps="[fuel_metrics]")
+
+    assert _reports(metrics) == ["rapport_metriques_0513_6856.md"]
+    assert (metrics.output_dir / metrics.tile / f"nuages_metriques_{metrics.tile}.png").is_file()
+    text = _metrics_report(metrics)
+    assert text.startswith(f"# Étape 3 : métriques de combustible — dalle {metrics.tile}\n")
+    assert "- Bandes comparées : 3" in text
+
+
+def test_main_compare_fuel_metrics_processes_the_rasters_of_a_folder(metrics):
+    metrics.write_tile(515, 6856)
+
+    _run(metrics, steps="[fuel_metrics]")
+
+    assert _reports(metrics) == ["rapport_metriques_0513_6856.md", "rapport_metriques_0515_6856.md"]
+
+
+def test_main_compare_fuel_metrics_renames_the_inrae_bands_and_lists_the_empty_ones(metrics):
+    _run(metrics, steps="[fuel_metrics]")
+
+    text = _metrics_report(metrics)
+    assert "- IGN seul, non comparées : aucune" in text
+    assert "- INRAE seul, non comparées : aucune" in text
+    assert "- Bandes INRAE renommées : `FL_k1.NA` → `FL_k1`" in text
+    assert "| FL_k1 | 9801 |" in text
+    assert "- Vides côté IGN : aucune" in text
+    assert "- Vides côté INRAE : CBD_cbh" in text
+    assert "| CBD_cbh | 0 | — | — | — | — | — | — | — | — | — |" in text
+
+
+@pytest.mark.parametrize(
+    "override", ["~compare.fuel_metrics.inrae_names", "compare.fuel_metrics.inrae_names=null"], ids=["absent", "null"]
+)
+def test_main_compare_fuel_metrics_without_inrae_names_pairs_the_names_as_they_are(metrics, override):
+    _run(metrics, override, steps="[fuel_metrics]")
+
+    text = _metrics_report(metrics)
+    assert "- IGN seul, non comparées : FL_k1" in text
+    assert "- INRAE seul, non comparées : FL_k1.NA" in text
+    assert "renommées" not in text
+
+
+def test_main_compare_fuel_metrics_missing_input_raster_raises(metrics):
+    with pytest.raises(FileNotFoundError, match="Semis_2024_0600_6856_LA93_IGN69_fuel_metrics.tif"):
+        _run(metrics, "io.input_filename=Semis_2024_0600_6856_LA93_IGN69.laz", steps="[fuel_metrics]")
+
+
+def test_main_compare_fuel_metrics_input_filename_without_inrae_raster_raises(metrics):
+    shutil.copy(metrics.ign_file, metrics.ign_dir / "Semis_2024_0500_6856_LA93_IGN69_fuel_metrics.tif")
+
+    with pytest.raises(MissingInraeRasterError, match="0500_6856"):
+        _run(metrics, "io.input_filename=Semis_2024_0500_6856_LA93_IGN69.laz", steps="[fuel_metrics]")
+
+
+def test_main_compare_fuel_metrics_folder_skips_a_tile_without_inrae_raster(metrics, caplog):
+    # First in the alphabetical order: the next tile must still be processed
+    shutil.copy(metrics.ign_file, metrics.ign_dir / "Semis_2024_0500_6856_LA93_IGN69_fuel_metrics.tif")
+
+    with caplog.at_level(logging.WARNING):
+        _run(metrics, steps="[fuel_metrics]")
+
+    skipped = [message for message in caplog.messages if "tile skipped" in message]
+    assert len(skipped) == 1 and "0500_6856" in skipped[0]
+    assert _reports(metrics) == ["rapport_metriques_0513_6856.md"]
+
+
+def test_main_compare_missing_fuel_metrics_directory_raises_before_any_step(rasters, metrics):
+    # Both fixtures write in the same IGN and INRAE directories
+    shutil.rmtree(metrics.metrics_dir)
+
+    with pytest.raises(FileNotFoundError, match=rf"directory \({metrics.metrics_dir}\) doesn't exist.$"):
+        _run(metrics, steps="[pad,fuel_metrics]")
+    assert not metrics.output_dir.exists()
+
+
+def test_main_compare_fuel_metrics_does_not_modify_the_inputs(metrics):
+    files = [*metrics.ign_dir.rglob("*.tif"), *metrics.inrae_dir.rglob("*.tif")]
+    before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in files}
+
+    _run(metrics, steps="[fuel_metrics]")
+
+    assert {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in files} == before
+    assert [*metrics.ign_dir.rglob("*.tif"), *metrics.inrae_dir.rglob("*.tif")] == files

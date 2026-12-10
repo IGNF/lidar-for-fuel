@@ -1,7 +1,7 @@
 """
 Comparison of the rasters of an IGN tile with the INRAE reference, band by band: the INRAE rasters that cover
 the tile are read on the IGN grid, then each band of the same name is compared pixel by pixel.
-Used for the PAD profiles (step 2), and reusable for the other rasters of the chain.
+Used for the PAD profiles (step 2) and the fuel metrics (step 3).
 """
 
 import logging
@@ -213,14 +213,28 @@ class RasterComparison:
     ign_only: list[str]  # bands only in the IGN raster: not compared
     inrae_only: list[str]  # bands only in the INRAE rasters: not compared
     values: dict[str, tuple[np.ndarray, np.ndarray]]  # band -> IGN and INRAE values of the compared pixels
+    renamed: dict[str, str]  # INRAE name -> IGN name, for the INRAE bands renamed by `inrae_names`
+    # Compared bands without any finite value on the IGN side, or on the INRAE side, on the pixels of the tile
+    # covered by the kept INRAE rasters
+    empty_ign: list[str]
+    empty_inrae: list[str]
 
 
-def compare_rasters(match: RasterMatch, band_prefix: str, min_coverage: float) -> RasterComparison:
+def compare_rasters(
+    match: RasterMatch,
+    band_prefix: str,
+    min_coverage: float,
+    inrae_names: dict[str, str] | None = None,
+) -> RasterComparison:
     """Compare an IGN raster with the INRAE rasters, band by band, on the pixels of the IGN tile.
 
-    Only the bands whose name starts with `band_prefix` (whatever the case) are read, then paired by name. For each
-    kept INRAE raster, only the window of its part of the tile is read, and its pixels are placed on the IGN grid
-    by a whole pixel offset, without resampling. A pixel covered by two INRAE rasters is compared once.
+    Only the bands whose name starts with `band_prefix` (whatever the case) are read, then paired by name, after the
+    INRAE bands named in `inrae_names` are given their IGN name. For each kept INRAE raster, only the window of its
+    part of the tile is read, and its pixels are placed on the IGN grid by a whole pixel offset, without resampling.
+    A pixel covered by two INRAE rasters is compared once.
+
+    A compared band is empty on a side if it has no finite value on that side on the pixels of the tile covered by
+    the kept INRAE rasters: it stays compared, with no pixel.
 
     A pixel is compared if it is entirely inside the tile and the part of a kept INRAE raster, finite on both
     sides and not 0 on both sides. The IGN pixels that cross the edge of the tile are left out.
@@ -229,13 +243,15 @@ def compare_rasters(match: RasterMatch, band_prefix: str, min_coverage: float) -
         match (RasterMatch): IGN tile and its INRAE rasters, from `match_rasters`.
         band_prefix (str): Prefix of the compared bands, e.g. "PAD_1_".
         min_coverage (float): Share of the tile (0 to 1) below which a partial INRAE coverage is logged.
+        inrae_names (dict[str, str] | None): INRAE name -> IGN name of the bands named differently on both sides,
+            whatever the case, e.g. {"FL_k1.NA": "FL_k1"}. Default: None, the names are paired as they are.
 
     Raises:
         MissingInraeRasterError: If no INRAE raster covers the IGN tile.
         ValueError: If an INRAE raster is not on the IGN grid.
 
     Returns:
-        RasterComparison: the values of the compared pixels, band by band.
+        RasterComparison: the values of the compared pixels, band by band, and the compared bands empty on a side.
     """
     tile = match.tile
     if match.coverage == 0:
@@ -243,22 +259,31 @@ def compare_rasters(match: RasterMatch, band_prefix: str, min_coverage: float) -
     if match.coverage < min_coverage:
         logger.warning("The INRAE rasters cover only %.2f %% of the tile %s", match.coverage * 100, tile)
 
+    targets = {inrae.lower(): ign for inrae, ign in (inrae_names or {}).items()}  # lowercase INRAE name -> IGN name
     with rasterio.open(match.ign_file) as ign:
         ign_bands = select_bands(ign.descriptions, band_prefix)
         ign_names = {name.lower(): name for name in ign.descriptions if name}
-        inrae_bands = {}  # lowercase name -> index, for each INRAE raster
-        inrae_names = {}  # lowercase name -> name in the INRAE rasters
+        inrae_bands = {}  # lowercase name, once renamed -> index, for each INRAE raster
+        inrae_labels = {}  # lowercase name, once renamed -> name in the INRAE rasters
+        renamed = {}  # INRAE name -> IGN name, for the renamed bands
         for inrae_file in match.inrae_files:
             with rasterio.open(inrae_file) as inrae:
-                inrae_bands[inrae_file] = select_bands(inrae.descriptions, band_prefix)
-                inrae_names |= {name.lower(): name for name in inrae.descriptions if name}
+                inrae_bands[inrae_file] = {}
+                for name, index in select_bands(inrae.descriptions, band_prefix).items():
+                    label = inrae.descriptions[index - 1]
+                    if name in targets:
+                        renamed[label] = ign_names.get(targets[name].lower(), targets[name])
+                        name = targets[name].lower()
+                    inrae_bands[inrae_file][name] = index
+                    inrae_labels[name] = label
         in_all_inrae = set.intersection(*(set(bands) for bands in inrae_bands.values()))
         in_any_inrae = set.union(*(set(bands) for bands in inrae_bands.values()))
         compared = [name for name in ign_bands if name in in_all_inrae]
         ign_only = [ign_names[name] for name in ign_bands if name not in in_all_inrae]
+        renamed = {inrae: ign for inrae, ign in renamed.items() if ign.lower() in compared}  # applied renamings only
         if not compared:
             logger.warning("Tile %s: no band starting with %s on both sides, nothing compared", tile, band_prefix)
-        inrae_only = [inrae_names[name] for name in sorted(in_any_inrae - set(ign_bands))]
+        inrae_only = [inrae_labels[name] for name in sorted(in_any_inrae - set(ign_bands))]
         for name in ign_only:
             logger.warning("Tile %s: band %s only in the IGN raster, not compared", tile, name)
         for name in inrae_only:
@@ -287,10 +312,16 @@ def compare_rasters(match: RasterMatch, band_prefix: str, min_coverage: float) -
             inrae_values[:, r0:r1, c0:c1][:, new] = part[:, new]
             filled[r0:r1, c0:c1] |= new
 
-    values = {}
+    values, empty_ign, empty_inrae = {}, [], []
     for band, ign_band, inrae_band in zip(compared, ign_values, inrae_values):
+        name = ign_names[band]
+        # Empty on a side: no finite value on the covered pixels of the tile, before the other pixels are left out
+        for side, side_band, empty in (("IGN", ign_band, empty_ign), ("INRAE", inrae_band, empty_inrae)):
+            if not np.isfinite(side_band[filled]).any():
+                empty.append(name)
+                logger.warning("Tile %s: band %s empty on the %s side", tile, name, side)
         keep = filled & np.isfinite(ign_band) & np.isfinite(inrae_band) & ~((ign_band == 0) & (inrae_band == 0))
-        values[ign_names[band]] = (ign_band[keep].astype(np.float32), inrae_band[keep].astype(np.float32))
+        values[name] = (ign_band[keep].astype(np.float32), inrae_band[keep].astype(np.float32))
 
     return RasterComparison(
         tile=tile,
@@ -303,6 +334,9 @@ def compare_rasters(match: RasterMatch, band_prefix: str, min_coverage: float) -
         ign_only=ign_only,
         inrae_only=inrae_only,
         values=values,
+        renamed=renamed,
+        empty_ign=empty_ign,
+        empty_inrae=empty_inrae,
     )
 
 
