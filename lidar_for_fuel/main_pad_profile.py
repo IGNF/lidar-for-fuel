@@ -9,8 +9,9 @@ import os
 from pathlib import Path
 
 import hydra
+import laspy
+import numpy as np
 import pandas as pd
-import pdal
 from omegaconf import DictConfig
 from pdaltools.las_info import get_tile_origin_using_header_info
 
@@ -25,6 +26,47 @@ from lidar_for_fuel.pad_profile.validate_lidar_preprocessing_file import (
 )
 
 logger = logging.getLogger(__name__)
+
+_CHUNK_SIZE = 2_000_000  # number of points decompressed at a time, to limit the memory used
+# Dimensions used by the PAD computation: column of the DataFrame -> dimension in laspy
+_PAD_DIMENSIONS = {
+    "X": "x",  # laspy's "X" is the unscaled integer
+    "Y": "y",
+    "Z": "z",
+    "GpsTime": "gps_time",
+    "ReturnNumber": "return_number",
+    "Classification": "classification",
+    "h_abg": "h_abg",
+    "X_sensor": "X_sensor",
+    "Y_sensor": "Y_sensor",
+    "Z_sensor": "Z_sensor",
+}
+
+
+def read_pad_points(las_filename: str) -> pd.DataFrame:
+    """Read the dimensions used by the PAD computation, chunk by chunk.
+
+    Reading only these dimensions, straight into their final arrays, keeps a single copy of
+    them in memory: a full read of a dense tile and its buffer does not fit in memory.
+
+    Args:
+        las_filename (str): Path to the LAS/LAZ file.
+
+    Returns:
+        pd.DataFrame: one column per dimension of `_PAD_DIMENSIONS`, named as by PDAL.
+    """
+    with laspy.open(las_filename) as reader:
+        no_point = laspy.ScaleAwarePointRecord.zeros(0, header=reader.header)  # gives the types of the dimensions
+        columns = {
+            name: np.empty(reader.header.point_count, np.asarray(no_point[dimension]).dtype)
+            for name, dimension in _PAD_DIMENSIONS.items()
+        }
+        start = 0
+        for chunk in reader.chunk_iterator(_CHUNK_SIZE):
+            for name, dimension in _PAD_DIMENSIONS.items():
+                columns[name][start : start + len(chunk)] = chunk[dimension]
+            start += len(chunk)
+    return pd.DataFrame(columns, copy=False)
 
 
 def pad_profile_one_tile(
@@ -120,10 +162,7 @@ def pad_profile_one_tile(
         tile_width=tile_width,
         tile_coord_scale=tile_coord_scale,
     ) as buffered_las_filename:
-        # Extract pointclouds with attributes
-        pipeline = pdal.Pipeline() | pdal.Reader.las(filename=buffered_las_filename, override_srs=srid, nosrs=True)
-        pipeline.execute()
-        points_df = pd.DataFrame(pipeline.arrays[0])
+        points_df = read_pad_points(buffered_las_filename)
 
     # Calcule PAD PROFILE by PIXEL
     aggregated, origin_pixel, nb_pixels = compute_pixel_aggregates(

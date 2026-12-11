@@ -2,10 +2,12 @@ import shutil
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
+import pdal
 import pytest
 import rasterio
 
-from lidar_for_fuel.main_pad_profile import pad_profile_one_tile
+from lidar_for_fuel.main_pad_profile import pad_profile_one_tile, read_pad_points
 
 TMP_PATH = Path("./tmp/cmain_pad_profile")
 
@@ -71,6 +73,35 @@ def _populated_cells(raster_path: Path, band: int = 1) -> set[tuple[int, int]]:
     rows, cols = np.nonzero(~np.isnan(array))
 
     return set(zip(rows.tolist(), cols.tolist()))
+
+
+_PAD_COLUMNS = [
+    "X",
+    "Y",
+    "Z",
+    "GpsTime",
+    "ReturnNumber",
+    "Classification",
+    "h_abg",
+    "X_sensor",
+    "Y_sensor",
+    "Z_sensor",
+]
+
+
+@pytest.mark.parametrize("chunk_size", [1_000, 10_000_000], ids=["several_chunks", "one_chunk"])
+def test_read_pad_points_matches_the_pdal_reading(chunk_size, monkeypatch):
+    """Only the dimensions used by the PAD computation are read, with the values and types
+    PDAL gives them, whatever the number of chunks."""
+    monkeypatch.setattr("lidar_for_fuel.main_pad_profile._CHUNK_SIZE", chunk_size)
+    pipeline = pdal.Pipeline() | pdal.Reader.las(filename=str(PREPROCESSED_LAS), nosrs=True)
+    pipeline.execute()
+    expected = pd.DataFrame(pipeline.arrays[0])[_PAD_COLUMNS]
+
+    points = read_pad_points(str(PREPROCESSED_LAS))
+
+    assert len(points) > 1_000  # so that the cloud is read in several chunks of 1 000 points
+    pd.testing.assert_frame_equal(points, expected)
 
 
 def test_pad_profile_one_tile_real_las_writes_coherent_rasters(tmp_path):

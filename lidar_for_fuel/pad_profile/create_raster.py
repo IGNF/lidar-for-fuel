@@ -2,6 +2,7 @@
 Bind PAD parameters once into an `aggregation` callable for `compute_pixel_aggregates`
 
 """
+
 import logging
 from typing import Callable
 
@@ -45,7 +46,6 @@ def compute_pixel_aggregates(
             together with `global_origin_x`/`global_origin_y` and `resolution_factor`, they
             hold everything needed to build the output raster's affine transform.
     """
-    df = points_df.copy()
 
     def get_pixel_index(x, y, origin_x, origin_y):
         pixel_x = (x - origin_x) // resolution_factor
@@ -63,17 +63,21 @@ def compute_pixel_aggregates(
 
     # --- Step 2: assign each point of the cloud to a pixel (ix, iy) --------------------
     # / ! \ Indices are computed relative to the grid's global origin, not the tile's own origin
-    df["pixel_x"], df["pixel_y"] = get_pixel_index(df["X"], df["Y"], global_origin_x, global_origin_y)
+    # The indices are kept beside the points, not added to them: copying the points of a dense
+    # tile, to add two columns or to filter them, does not fit in memory.
+    pixel_x, pixel_y = get_pixel_index(
+        points_df["X"].to_numpy(), points_df["Y"].to_numpy(), global_origin_x, global_origin_y
+    )
 
     # Keep only points whose pixel falls within the tile's window (excluding the
     # buffer): half-open interval so no pixel is ever counted twice between tiles.
-    df = df[
-        (df["pixel_x"] >= origin_pixel[0])
-        & (df["pixel_x"] < origin_pixel[0] + nb_pixels)
-        & (df["pixel_y"] <= origin_pixel[1])
-        & (df["pixel_y"] > origin_pixel[1] - nb_pixels)
-    ]
-    if df.empty:
+    in_window = (
+        (pixel_x >= origin_pixel[0])
+        & (pixel_x < origin_pixel[0] + nb_pixels)
+        & (pixel_y <= origin_pixel[1])
+        & (pixel_y > origin_pixel[1] - nb_pixels)
+    )
+    if not in_window.any():
         raise ValueError(
             f"No point of the tile (tile_origin=({tile_origin_x}, {tile_origin_y})) falls "
             "within the extracted CosiaFrance window: check the buffer loaded around the "
@@ -81,7 +85,14 @@ def compute_pixel_aggregates(
         )
 
     # --- Step 3: run the calculation (aggregation) on each pixel's points ---------
-    aggregated = df.groupby(["pixel_y", "pixel_x"]).apply(aggregation)
+    # The points outside the window get NaN indices, that groupby leaves out
+    pixel_x[~in_window] = np.nan
+    pixel_y[~in_window] = np.nan
+    pixel_keys = [
+        pd.Series(pixel, index=points_df.index, name=name, copy=False)
+        for name, pixel in (("pixel_y", pixel_y), ("pixel_x", pixel_x))
+    ]
+    aggregated = points_df.groupby(pixel_keys).apply(aggregation)
     if isinstance(aggregated, pd.Series):
         aggregated = aggregated.dropna()  # pixels where aggregation returned None -> NoData
         if not aggregated.empty and isinstance(aggregated.iloc[0], dict):

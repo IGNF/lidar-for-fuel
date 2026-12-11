@@ -1,5 +1,5 @@
-from pathlib import Path
 import re
+from pathlib import Path
 
 import laspy
 import numpy as np
@@ -113,6 +113,49 @@ def test_compute_pixel_aggregates_with_pad_aggregation_produces_pad_columns():
     assert (0, 0) in aggregated.index
     pad_columns = [c for c in aggregated.columns if c.startswith("PAD_")]
     assert len(pad_columns) == _PAD_PARAMS["nlayers"] + _PAD_PARAMS["nlayers_low"]
+
+
+def test_compute_pixel_aggregates_leaves_the_points_unchanged():
+    """The points are not copied, so they must not be modified either: no pixel column, no
+    point removed."""
+    points_df = pd.concat([_pixel_points_df(3), _pixel_points_df(2).assign(X=_GLOBAL_ORIGIN_X - 5.0)])
+    expected = points_df.copy()
+
+    compute_pixel_aggregates(
+        points_df,
+        global_origin_x=_GLOBAL_ORIGIN_X,
+        global_origin_y=_GLOBAL_ORIGIN_Y,
+        tile_origin_x=_GLOBAL_ORIGIN_X,
+        tile_origin_y=_GLOBAL_ORIGIN_Y,
+        tile_size=_TILE_SIZE,
+        resolution_factor=_RESOLUTION_FACTOR,
+        aggregation=len,
+    )
+
+    pd.testing.assert_frame_equal(points_df, expected)
+
+
+def test_compute_pixel_aggregates_gives_only_the_points_of_the_window_to_the_aggregation():
+    """The points outside the window (here west of the tile) are left out of the groups, and
+    the groups hold the columns of the points, without the pixel indices."""
+    points_df = pd.concat([_pixel_points_df(3), _pixel_points_df(2).assign(X=_GLOBAL_ORIGIN_X - 5.0)])
+    groups = []
+
+    aggregated, _, _ = compute_pixel_aggregates(
+        points_df,
+        global_origin_x=_GLOBAL_ORIGIN_X,
+        global_origin_y=_GLOBAL_ORIGIN_Y,
+        tile_origin_x=_GLOBAL_ORIGIN_X,
+        tile_origin_y=_GLOBAL_ORIGIN_Y,
+        tile_size=_TILE_SIZE,
+        resolution_factor=_RESOLUTION_FACTOR,
+        aggregation=lambda group: groups.append(group) or len(group),
+    )
+
+    assert aggregated.index.names == ["pixel_y", "pixel_x"]
+    assert aggregated.loc[(0, 0)].tolist() == [3]
+    assert len(aggregated) == 1
+    assert [list(group.columns) for group in groups] == [list(points_df.columns)]
 
 
 @pytest.mark.parametrize("n_points", [0, 5], ids=["empty_cloud", "points_outside_window"])

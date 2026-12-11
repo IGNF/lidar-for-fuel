@@ -1,4 +1,5 @@
 # not yet released
+- Fix PAD profile memory: a dense tile and its buffer (60 M points) were killed for lack of memory. Only the dimensions used by the PAD computation are read (laspy, by chunks, instead of the whole PDAL array copied into a DataFrame), and the points are no longer copied to add the pixel indices or to keep the tile's window; same rasters, peak memory divided by 2.5
 - Add fuel metrics computation (step 3):
     - Add function "read FMA" as a single value or from an FMA map; a value or a map value must be in [0.05, 0.5] kg/m²
     - Add function "read PAD heights" from the PAD band names
