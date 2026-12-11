@@ -85,21 +85,39 @@ def compute_pixel_aggregates(
         )
 
     # --- Step 3: run the calculation (aggregation) on each pixel's points ---------
-    # The points outside the window get NaN indices, that groupby leaves out
-    pixel_x[~in_window] = np.nan
-    pixel_y[~in_window] = np.nan
-    pixel_keys = [
-        pd.Series(pixel, index=points_df.index, name=name, copy=False)
-        for name, pixel in (("pixel_y", pixel_y), ("pixel_x", pixel_x))
-    ]
-    aggregated = points_df.groupby(pixel_keys).apply(aggregation)
-    if isinstance(aggregated, pd.Series):
-        aggregated = aggregated.dropna()  # pixels where aggregation returned None -> NoData
-        if not aggregated.empty and isinstance(aggregated.iloc[0], dict):
-            aggregated = pd.DataFrame(aggregated.tolist(), index=aggregated.index)
-        else:
-            # `aggregation` returned a scalar (not a dict): a single output band.
-            aggregated = aggregated.to_frame(name=aggregated.name or "value")
+    # The points of the window are sorted by pixel (row, then column) without being moved, unlike
+    # groupby, which copies them all: the points of a pixel are gathered only when it is computed.
+    # The sort is stable, so the points of a pixel keep the order of the cloud, as with groupby.
+    first_row = origin_pixel[1] - nb_pixels + 1
+    window_rows = np.flatnonzero(in_window)
+    pixel_key = ((pixel_y[window_rows] - first_row) * nb_pixels + (pixel_x[window_rows] - origin_pixel[0])).astype(
+        np.int64
+    )
+    del pixel_x, pixel_y, in_window
+    order = np.argsort(pixel_key, kind="stable")
+    sorted_rows, sorted_key = window_rows[order], pixel_key[order]
+    del window_rows, pixel_key, order
+    starts = np.flatnonzero(np.r_[True, sorted_key[1:] != sorted_key[:-1]])
+    ends = np.r_[starts[1:], len(sorted_key)]
+    keys = sorted_key[starts]
+
+    columns = {name: points_df[name].to_numpy() for name in points_df.columns}
+    results = []
+    for start, end in zip(starts, ends):
+        rows = sorted_rows[start:end]
+        group = pd.DataFrame({name: values[rows] for name, values in columns.items()}, index=points_df.index[rows])
+        results.append(aggregation(group))
+    aggregated = pd.Series(
+        results,
+        index=pd.MultiIndex.from_arrays(
+            [keys // nb_pixels + first_row, keys % nb_pixels + origin_pixel[0]], names=["pixel_y", "pixel_x"]
+        ),
+    ).dropna()  # pixels where aggregation returned None -> NoData
+    if not aggregated.empty and isinstance(aggregated.iloc[0], dict):
+        aggregated = pd.DataFrame(aggregated.tolist(), index=aggregated.index)
+    else:
+        # `aggregation` returned a scalar (not a dict): a single output band.
+        aggregated = aggregated.to_frame(name="value")
     if aggregated.empty:
         # Every pixel's `aggregation` returned None (quality guard)
         raise ValueError(

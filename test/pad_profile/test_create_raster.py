@@ -158,6 +158,36 @@ def test_compute_pixel_aggregates_gives_only_the_points_of_the_window_to_the_agg
     assert [list(group.columns) for group in groups] == [list(points_df.columns)]
 
 
+def test_compute_pixel_aggregates_sorts_the_pixels_and_keeps_the_order_of_their_points():
+    """The pixels come by row (pixel_y), then by column (pixel_x), and the points of a pixel in
+    the order of the cloud, with their index: the sums of the aggregation depend on this order."""
+    # Pixel of each point, (pixel_y, pixel_x), the 4 pixels of the 2x2 window mixed up
+    pixels = [(1, 1), (0, 0), (1, 0), (0, 1), (0, 0), (1, 1), (0, 1), (1, 0), (0, 0)]
+    points_df = _pixel_points_df(len(pixels))
+    points_df["X"] = [_GLOBAL_ORIGIN_X + 1.0 + 10 * pixel_x for _, pixel_x in pixels]
+    points_df["Y"] = [_GLOBAL_ORIGIN_Y - 1.0 + 10 * pixel_y for pixel_y, _ in pixels]
+    points_df.index = [10 * i for i in range(len(pixels))]
+    groups = []
+
+    aggregated, _, _ = compute_pixel_aggregates(
+        points_df,
+        global_origin_x=_GLOBAL_ORIGIN_X,
+        global_origin_y=_GLOBAL_ORIGIN_Y,
+        tile_origin_x=_GLOBAL_ORIGIN_X,
+        tile_origin_y=_GLOBAL_ORIGIN_Y,
+        tile_size=_TILE_SIZE,
+        resolution_factor=_RESOLUTION_FACTOR,
+        aggregation=lambda group: groups.append(group) or len(group),
+    )
+
+    assert aggregated.index.tolist() == [(0, 0), (0, 1), (1, 0), (1, 1)]
+    assert aggregated.index.levels[0].dtype == "float64"
+    assert aggregated["value"].tolist() == [3, 2, 2, 2]
+    assert [group.index.tolist() for group in groups] == [[10, 40, 80], [30, 60], [20, 70], [0, 50]]
+    for group in groups:
+        pd.testing.assert_frame_equal(group, points_df.loc[group.index])
+
+
 @pytest.mark.parametrize("n_points", [0, 5], ids=["empty_cloud", "points_outside_window"])
 def test_compute_pixel_aggregates_raises_when_no_point_is_in_window(n_points):
     points = _pixel_points_df(n_points)
