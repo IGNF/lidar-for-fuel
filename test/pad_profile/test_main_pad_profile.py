@@ -2,10 +2,14 @@ import shutil
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
+import pdal
 import pytest
 import rasterio
+from pdaltools.las_add_buffer import create_las_with_buffer
 
-from lidar_for_fuel.main_pad_profile import pad_profile_one_tile
+from lidar_for_fuel.commons.add_buffer import read_buffered_points
+from lidar_for_fuel.main_pad_profile import _PAD_DIMENSIONS, pad_profile_one_tile
 
 TMP_PATH = Path("./tmp/cmain_pad_profile")
 
@@ -71,6 +75,32 @@ def _populated_cells(raster_path: Path, band: int = 1) -> set[tuple[int, int]]:
     rows, cols = np.nonzero(~np.isnan(array))
 
     return set(zip(rows.tolist(), cols.tolist()))
+
+
+def test_pad_dimensions_give_the_pad_computation_the_columns_read_by_pdal(tmp_path):
+    """Each column used by the PAD computation holds what PDAL gives under its name, as before
+    reading with laspy: e.g. `Z` is the raw elevation, not `h_abg`, and the sensor X and Y are not
+    swapped. The end-to-end tests only check value ranges, which a swapped column still meets."""
+    buffered_file = tmp_path / "buffered.las"
+    create_las_with_buffer(
+        input_dir=str(BUFFER_DIR),
+        tile_filename=str(CENTRAL_TILE),
+        output_filename=str(buffered_file),
+        buffer_width=50,
+        spatial_ref="EPSG:2154",
+    )
+    pipeline = pdal.Pipeline() | pdal.Reader.las(filename=str(buffered_file), nosrs=True)
+    pipeline.execute()
+    expected = pd.DataFrame(pipeline.arrays[0])[list(_PAD_DIMENSIONS)]
+
+    points = read_buffered_points(
+        input_dir=str(BUFFER_DIR),
+        input_filename=str(CENTRAL_TILE),
+        buffer_width=50,
+        dimensions=_PAD_DIMENSIONS,
+    )
+
+    pd.testing.assert_frame_equal(points, expected)
 
 
 def test_pad_profile_one_tile_real_las_writes_coherent_rasters(tmp_path):

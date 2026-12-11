@@ -188,6 +188,25 @@ def test_compute_pixel_aggregates_sorts_the_pixels_and_keeps_the_order_of_their_
         pd.testing.assert_frame_equal(group, points_df.loc[group.index])
 
 
+@pytest.mark.parametrize("to_bands", [dict, pd.Series], ids=["dict", "series"])
+def test_compute_pixel_aggregates_gives_one_column_per_band(to_bands):
+    """An aggregation that returns a dict or a pd.Series gives one column per key, as
+    groupby().apply() did for both."""
+    aggregated, _, _ = compute_pixel_aggregates(
+        _pixel_points_df(3),
+        global_origin_x=_GLOBAL_ORIGIN_X,
+        global_origin_y=_GLOBAL_ORIGIN_Y,
+        tile_origin_x=_GLOBAL_ORIGIN_X,
+        tile_origin_y=_GLOBAL_ORIGIN_Y,
+        tile_size=_TILE_SIZE,
+        resolution_factor=_RESOLUTION_FACTOR,
+        aggregation=lambda group: to_bands({"count": len(group), "sum_z": group["Z"].sum()}),
+    )
+
+    assert list(aggregated.columns) == ["count", "sum_z"]
+    assert aggregated.loc[(0, 0)].tolist() == [3, 600.0]
+
+
 @pytest.mark.parametrize("n_points", [0, 5], ids=["empty_cloud", "points_outside_window"])
 def test_compute_pixel_aggregates_raises_when_no_point_is_in_window(n_points):
     points = _pixel_points_df(n_points)

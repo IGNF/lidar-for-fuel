@@ -30,6 +30,10 @@ def read_buffered_points(
     cores, and only the points inside the buffered bounds and the requested dimensions are kept.
     A dense tile and its buffer, with all their dimensions, do not fit in memory.
 
+    The values are the same as long as all the tiles share the scale and offset of the queried
+    tile: pdaltools writes the buffered file with those of the queried tile, which rounds the
+    coordinates of a neighbor with other ones, while they are kept here.
+
     Args:
         input_dir (str): Directory of pointclouds (where neighbor tiles are looked up).
         input_filename (str): Full path to the queried LiDAR tile.

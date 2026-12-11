@@ -79,7 +79,7 @@ def pad_profile_one_tile(
         tile_width (int): Tile width in meters. Default 1000.
         tile_coord_scale (int): Scale used in tile filenames to describe coordinates
             in meters. Default 1000.
-        srid (str): Spatial reference of the input file. Default: EPSG:2154.
+        srid (str): Spatial reference of the exported rasters. Default: EPSG:2154.
         global_origin_x (float): X of the CosiaFrance grid anchor (e.g. 98029.75).
         global_origin_y (float): Y of the CosiaFrance grid anchor (north edge, e.g. 6045536.75).
         resolution_factor (float): Pixel size (m) of the CosiaFrance grid (e.g. 10).
@@ -119,8 +119,8 @@ def pad_profile_one_tile(
     # Validate pointclouds after preprocessing
     check_lidar_file(input_filename)
 
-    # The tile's own (raw, unbuffered) corner: computed from the un-merged file, since
-    # the buffered file's extent no longer belongs to a single theoretical tile.
+    # The tile's own (raw, unbuffered) corner: computed from the tile alone, since the
+    # extent of the buffered points no longer belongs to a single theoretical tile.
     tile_origin_x, tile_origin_y = get_tile_origin_using_header_info(input_filename, tile_width=tile_width)
 
     # Points of the tile and of its buffer, from the neighboring tiles, to avoid edge effects
