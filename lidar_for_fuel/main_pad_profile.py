@@ -4,6 +4,7 @@ Main script for computing PAD (Plant Area Density) metrics by tiles.
 Runs on a single pre-processed LAS/LAZ tile or all tiles in a directory.
 """
 
+import ctypes
 import logging
 import os
 from pathlib import Path
@@ -37,6 +38,25 @@ _PAD_DIMENSIONS = {
     "Y_sensor": "Y_sensor",
     "Z_sensor": "Z_sensor",
 }
+
+
+_M_MMAP_THRESHOLD = -3  # mallopt parameter of glibc (malloc.h)
+
+
+def return_freed_memory_to_the_system() -> None:
+    """Have glibc serve every allocation above 128 kB with mmap, so that it is returned to the
+    system as soon as it is freed.
+
+    By default, glibc raises this threshold up to 32 MB as large arrays are freed. The chunks of
+    the clouds kept while reading them then end up in its heap, between temporary arrays, and the
+    freed memory is not returned: 8.1 GB peak instead of 5.9 GB on a tile of 60 M points with its
+    buffer. Setting the threshold also stops glibc from raising it. No effect outside glibc.
+    """
+    try:
+        libc = ctypes.CDLL("libc.so.6")
+    except OSError:
+        return
+    libc.mallopt(_M_MMAP_THRESHOLD, 128 * 1024)
 
 
 def pad_profile_one_tile(
@@ -191,6 +211,7 @@ def main(config: DictConfig):
         config (DictConfig): hydra configuration (configs/config.yaml by default).
     """
     logging.basicConfig(level=logging.INFO)
+    return_freed_memory_to_the_system()
 
     input_dir = config.io.input_dir
     if input_dir is None:

@@ -9,7 +9,11 @@ import rasterio
 from pdaltools.las_add_buffer import create_las_with_buffer
 
 from lidar_for_fuel.commons.add_buffer import read_buffered_points
-from lidar_for_fuel.main_pad_profile import _PAD_DIMENSIONS, pad_profile_one_tile
+from lidar_for_fuel.main_pad_profile import (
+    _PAD_DIMENSIONS,
+    pad_profile_one_tile,
+    return_freed_memory_to_the_system,
+)
 
 TMP_PATH = Path("./tmp/cmain_pad_profile")
 
@@ -75,6 +79,32 @@ def _populated_cells(raster_path: Path, band: int = 1) -> set[tuple[int, int]]:
     rows, cols = np.nonzero(~np.isnan(array))
 
     return set(zip(rows.tolist(), cols.tolist()))
+
+
+def test_return_freed_memory_to_the_system_sets_the_glibc_mmap_threshold(monkeypatch):
+    """Every allocation above 128 kB is served by mmap (M_MMAP_THRESHOLD = -3), so that glibc
+    returns it to the system once freed."""
+    calls = []
+
+    class FakeLibc:
+        def mallopt(self, param, value):
+            calls.append((param, value))
+            return 1
+
+    monkeypatch.setattr("lidar_for_fuel.main_pad_profile.ctypes.CDLL", lambda name: FakeLibc())
+
+    return_freed_memory_to_the_system()
+
+    assert calls == [(-3, 128 * 1024)]
+
+
+def test_return_freed_memory_to_the_system_does_nothing_without_glibc(monkeypatch):
+    def no_glibc(name):
+        raise OSError(f"{name}: cannot open shared object file")
+
+    monkeypatch.setattr("lidar_for_fuel.main_pad_profile.ctypes.CDLL", no_glibc)
+
+    return_freed_memory_to_the_system()  # no error
 
 
 def test_pad_dimensions_give_the_pad_computation_the_columns_read_by_pdal(tmp_path):
