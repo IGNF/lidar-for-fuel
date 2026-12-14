@@ -190,6 +190,22 @@ def test_compare_clouds_pairs_to_the_centimetre(clouds, edit_cloud):
     assert result.unpaired("IGN") == result.unpaired("INRAE") == 2
 
 
+def test_compare_clouds_pairs_millimetre_inrae_points_rounded_half_up(clouds, edit_cloud):
+    # INRAE clouds at the mm, IGN ones at the cm: X.XX5 m is X.XX + 1 cm on the IGN side
+    def to_millimetre_half_below(las):
+        x, y, zref = np.array(las.x), np.array(las.y), np.array(las["Zref"])
+        las.change_scaling(scales=[0.001] * 3, offsets=[500000, 6800000, 0])
+        las.x, las.y, las["Zref"] = x - 0.005, y - 0.005, zref - 0.005
+
+    for path in sorted(clouds.preproc_inrae_dir.glob("*_preproc.laz")):
+        edit_cloud(path, to_millimetre_half_below)
+
+    result = clouds.compare(**clouds.params)
+
+    assert result.paired == clouds.n_points
+    assert result.unpaired("IGN") == 0
+
+
 def test_compare_clouds_counts_the_duplicates(clouds, edit_cloud):
     def copy_position(las):
         for name in ("X", "Y", "Z"):

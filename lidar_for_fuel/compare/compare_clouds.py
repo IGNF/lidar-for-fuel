@@ -209,7 +209,9 @@ def _read_dimension(points: laspy.ScaleAwarePointRecord, name: str) -> np.ndarra
 
 
 def _to_cm(values: np.ndarray) -> np.ndarray:
-    return np.rint(values * 100).astype(np.int64)
+    # IGN rounds the mm coordinates of some INRAE runs half up to the cm. Through the integer mm, as
+    # np.rint(values * 100) rounds half to even and 84.065 * 100 is 8406.4999...
+    return (np.rint(values * 1000).astype(np.int64) + 5) // 10
 
 
 def read_points(
