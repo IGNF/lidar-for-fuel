@@ -209,7 +209,10 @@ def _read_dimension(points: laspy.ScaleAwarePointRecord, name: str) -> np.ndarra
 
 
 def _to_cm(values: np.ndarray) -> np.ndarray:
-    return np.rint(values * 100).astype(np.int64)
+    # As the LAS writer of the IGN clouds (scale 0.01, offset 0) rounds the mm coordinates of some INRAE runs: half
+    # away from zero, on values / 0.01. np.rint rounds half to even, and values * 100 differs from values / 0.01 on
+    # some halves (6384497.665)
+    return np.trunc(values / 0.01 + np.copysign(0.5, values)).astype(np.int64)
 
 
 def read_points(

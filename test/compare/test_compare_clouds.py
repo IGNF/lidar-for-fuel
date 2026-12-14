@@ -190,6 +190,34 @@ def test_compare_clouds_pairs_to_the_centimetre(clouds, edit_cloud):
     assert result.unpaired("IGN") == result.unpaired("INRAE") == 2
 
 
+def test_compare_clouds_pairs_millimetre_inrae_points_as_the_las_writer_rounds_them(clouds, edit_cloud):
+    # INRAE clouds at the mm, IGN ones written at the cm: 280.015 / 0.01 is 28001.4999..., rounded down by the LAS
+    # writer, while 280.045 is rounded up
+    ign = laspy.read(clouds.ign_file)
+    targets = {(ign.x[20], ign.y[20]): (280.015, 280.01), (ign.x[21], ign.y[21]): (280.045, 280.05)}
+
+    def set_ign_altitudes(las):
+        z = np.array(las.z)
+        z[20], z[21] = 280.01, 280.05
+        las.z = z
+
+    def to_millimetre(las):
+        x, y, zref = np.array(las.x), np.array(las.y), np.array(las["Zref"])
+        for (tx, ty), (inrae_altitude, _) in targets.items():
+            zref[(x == tx) & (y == ty)] = inrae_altitude
+        las.change_scaling(scales=[0.001] * 3, offsets=[500000, 6800000, 0])
+        las.x, las.y, las["Zref"] = x, y, zref
+
+    edit_cloud(clouds.ign_file, set_ign_altitudes)
+    for path in sorted(clouds.preproc_inrae_dir.glob("*_preproc.laz")):
+        edit_cloud(path, to_millimetre)
+
+    result = clouds.compare(**clouds.params)
+
+    assert result.paired == clouds.n_points
+    assert result.unpaired("IGN") == 0
+
+
 def test_compare_clouds_counts_the_duplicates(clouds, edit_cloud):
     def copy_position(las):
         for name in ("X", "Y", "Z"):
