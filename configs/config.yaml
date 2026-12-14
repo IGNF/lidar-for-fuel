@@ -89,7 +89,7 @@ compare:
   steps: [clouds, pad, fuel_metrics]
   clouds:
     # Folders of the preprocessed clouds in io.input_dir and in compare.inrae_dir. null: the directory itself
-    ign_folder: preprocessed
+    ign_folder: tiles_preprocessing
     inrae_folder: preproc
     # Differences IGN - INRAE on the paired points. "inrae": accepted names, the first one found is used (they
     # depend on the run). "sensor": unknown for the points without trajectory (IGN: preprocessing.trajectory.nodata
