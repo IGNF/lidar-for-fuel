@@ -12,6 +12,8 @@
     - Add function "export fuel metrics": reads a pad_profile_1m raster and the FMA (value or map), caps the PAD on read, computes the fuel metrics pixel by pixel and writes {stem}_fuel_metrics.tif on the same grid (one float32 band per metric); logs per tile the no-data pixels, the partly NaN profiles set to 0 and the PAD values capped; a FMA error names the PAD raster and the FMA parameter
     - Add main script "main_fuel_metrics" (Hydra, as main_pad_profile): computes the fuel metrics of a pad_profile_1m raster ("io.input_filename") or of every *_pad_profile_1m.tif of "io.input_dir", with the "fuel_metrics" section of the config, and writes one {stem}_fuel_metrics.tif per tile in "io.output_dir"; 
 - Add main script "main_compare": compares the preprocessed clouds (step 1) of the IGN with the INRAE reference, point by point, and writes a Markdown report with histograms per tile; the compared dimensions.
+- Clouds comparison (step 1): the INRAE points without trajectory are those whose sensor is 0 or NaN, whatever "preprocessing.trajectory.nodata" (IGN side); "inrae" of "compare.clouds.dimensions" accepts a single name; the X and Y coordinates are scaled; the compared values are read as float (no wrap of the unsigned integer dimensions)
+- Clouds comparison (step 1): the coordinates are rounded to the cm half away from zero on value / 0.01, as the LAS writer of the IGN clouds (scale 0.01) does, so that the INRAE points at the mm are paired with the IGN points
 
 # v0.3.0
 - Fix outliers : Classify statistical outliers using height above ground without removing points, and assign in classe "18"

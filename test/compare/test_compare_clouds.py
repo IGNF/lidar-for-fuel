@@ -12,6 +12,7 @@ from lidar_for_fuel.compare.compare_clouds import (
     dimensions_from_config,
     match_keys,
     match_tiles,
+    read_points,
 )
 
 _EXPECTED_DIFFERENCES = {
@@ -189,6 +190,34 @@ def test_compare_clouds_pairs_to_the_centimetre(clouds, edit_cloud):
     assert result.unpaired("IGN") == result.unpaired("INRAE") == 2
 
 
+def test_compare_clouds_pairs_millimetre_inrae_points_as_the_las_writer_rounds_them(clouds, edit_cloud):
+    # INRAE clouds at the mm, IGN ones written at the cm: 280.015 / 0.01 is 28001.4999..., rounded down by the LAS
+    # writer, while 280.045 is rounded up
+    ign = laspy.read(clouds.ign_file)
+    targets = {(ign.x[20], ign.y[20]): (280.015, 280.01), (ign.x[21], ign.y[21]): (280.045, 280.05)}
+
+    def set_ign_altitudes(las):
+        z = np.array(las.z)
+        z[20], z[21] = 280.01, 280.05
+        las.z = z
+
+    def to_millimetre(las):
+        x, y, zref = np.array(las.x), np.array(las.y), np.array(las["Zref"])
+        for (tx, ty), (inrae_altitude, _) in targets.items():
+            zref[(x == tx) & (y == ty)] = inrae_altitude
+        las.change_scaling(scales=[0.001] * 3, offsets=[500000, 6800000, 0])
+        las.x, las.y, las["Zref"] = x, y, zref
+
+    edit_cloud(clouds.ign_file, set_ign_altitudes)
+    for path in sorted(clouds.preproc_inrae_dir.glob("*_preproc.laz")):
+        edit_cloud(path, to_millimetre)
+
+    result = clouds.compare(**clouds.params)
+
+    assert result.paired == clouds.n_points
+    assert result.unpaired("IGN") == 0
+
+
 def test_compare_clouds_counts_the_duplicates(clouds, edit_cloud):
     def copy_position(las):
         for name in ("X", "Y", "Z"):
@@ -246,6 +275,22 @@ def test_compare_clouds_excludes_inrae_points_without_trajectory_from_the_sensor
     for label in ("Position X du capteur", "Position Y du capteur", "Position Z du capteur"):
         assert compute_statistics(result.differences[label])["n"] == clouds.n_points - 20
     assert compute_statistics(result.differences["Z normalisé"])["n"] == clouds.n_points
+
+
+def test_compare_clouds_inrae_points_at_0_are_without_trajectory_whatever_the_ign_nodata(clouds, edit_cloud):
+    def remove_trajectory(las):
+        for name in ("Easting", "Northing", "Elevation"):
+            values = np.array(las[name])
+            values[:20] = 0
+            las[name] = values
+
+    edit_cloud(clouds.preproc_inrae_dir / "north_preproc.laz", remove_trajectory)
+
+    result = clouds.compare(**clouds.params, trajectory_nodata=-9999)
+
+    assert result.without_trajectory == {"IGN": 0, "INRAE": 20}
+    for label in ("Position X du capteur", "Position Y du capteur", "Position Z du capteur"):
+        assert compute_statistics(result.differences[label])["n"] == clouds.n_points - 20
 
 
 def test_compare_clouds_ignores_the_inrae_copc_files(clouds):
@@ -344,6 +389,51 @@ def test_dimensions_from_config():
         Dimension("Position X du capteur", "X_sensor", ("Easting",), True),
         Dimension("H", "h_abg", ("Z",), False),
     ]
+
+
+def test_dimensions_from_config_accepts_a_single_inrae_name():
+    [dimension] = dimensions_from_config([{"label": "H", "ign": "h_abg", "inrae": "Zref"}])
+
+    assert dimension.inrae == ("Zref",)
+
+
+def test_read_points_scales_the_x_and_y_coordinates(clouds):
+    las = laspy.read(clouds.ign_file)
+    area = (51_300_000, 685_500_000, 51_400_000, 685_600_000)  # the whole tile (cm)
+
+    points = read_points(clouds.ign_file, area, [], "Z", [("X",), ("Y",)])
+
+    assert points.values[:, 0] == pytest.approx(np.asarray(las.x))
+    assert points.values[:, 1] == pytest.approx(np.asarray(las.y))
+
+
+def _set_intensity(value):
+    def edit(las):
+        las.intensity = np.full(len(las.points), value, dtype=np.uint16)
+
+    return edit
+
+
+def test_compare_clouds_integer_dimension_is_compared_as_float(clouds, edit_cloud):
+    edit_cloud(clouds.ign_file, _set_intensity(2))
+    for path in clouds.preproc_inrae_dir.glob("*_preproc.laz"):
+        edit_cloud(path, _set_intensity(5))
+    params = clouds.params | {"dimensions": [Dimension("Intensité", "intensity", ("intensity",))]}
+
+    result = clouds.compare(**params)
+
+    # uint16: 2 - 5 would wrap to 65533
+    assert compute_statistics(result.differences["Intensité"])["biais"] == pytest.approx(-3)
+
+
+def test_compare_clouds_integer_sensor_dimension_without_trajectory(clouds, edit_cloud):
+    edit_cloud(clouds.ign_file, _set_intensity(0))
+    params = clouds.params | {"dimensions": [Dimension("Intensité", "intensity", ("intensity",), sensor=True)]}
+
+    result = clouds.compare(**params)
+
+    assert result.without_trajectory["IGN"] == clouds.n_points
+    assert compute_statistics(result.differences["Intensité"])["n"] == 0
 
 
 def test_compare_clouds_without_sensor_dimension(clouds, edit_cloud):
