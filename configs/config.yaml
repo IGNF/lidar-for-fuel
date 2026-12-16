@@ -100,6 +100,19 @@ compare:
     # parts of the tile in the INRAE tiles left out are not compared.
     min_inrae_share: 0.2
     min_coverage: 0.99  # share of the tile covered by the kept INRAE tiles below which the report warns
+  pad:
+    # Folders of the step 2 rasters in io.input_dir (e.g. "pad") and in compare.inrae_dir. null: the directory itself
+    ign_folder: null
+    inrae_folder: pad_1m
+    # Suffix of the IGN rasters (<tile>_<ign>.tif) and of the INRAE ones (*_<inrae>.tif), prefix of the compared
+    # bands (whatever the case): the other INRAE bands are ignored
+    product: {ign: pad_profile_1m, inrae: pad_1m, bands: PAD_1_}
+    # Share of the IGN tile that an INRAE raster must cover to be read. The INRAE rasters (500 m) are shifted from
+    # the IGN tiles: 4 of them cover about 25 % of the tile each, a few more only a strip of its edges. The parts of
+    # the tile in the INRAE rasters left out are not compared.
+    min_inrae_share: 0.2
+    min_coverage: 0.99  # share of the tile covered by the kept INRAE rasters below which the report warns
+  fuel_metrics:
 
 dtm:
   download:
