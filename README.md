@@ -5,14 +5,19 @@ This repo contains the code [lidarForFuel](https://github.com/oliviermartin7/Lid
 
 ## Content
 
-lidarforfuel aims to compute fuel metrics from airborne LiDAR data and map them at a large scale. Currently, two R functions have been developed:
-1) fPCpretreatment: pretreatment of a point cloud
-2) pad_metrics: calculate PAD and
-3) ffuelmetrics2Rast(): computing fuel metrics. These functions can be used either at the plot scale for specific analyses on small areas or at a large scale using a catalog of LiDAR tiles from the lidR package.
+Lidar-for-fuel aims to compute fuel metrics from airborne LiDAR data and map them at a large scale. 
 
-![Illustration summarising the global approach!](img/readme_1_general.png)
+The main workflow has three steps:
+1. `fPCpretreatment()` has to match the `main_preprocessing.py` : normalizes the point cloud and adds sensor trajectory : in python, d has to match the 
+   information.
+2. `pad_metrics()` has to match the `main_pad_profile.py` : computes vertical plant area density (PAD) profiles.
+3. `ffuelmetricsRast()` has to match the `main_fuel_metrics.py` : derives fuel metrics from the profiles.
 
-It is important to note that the function fCBDprofile_fuelmetrics for computing fuel metrics/profile needs as entry a pretreated point cloud obtained with the fPCpretreatment.
+Other package functions can help you estimate sensor trajectories, calculate fuel mass per area from leaf mass area and wood density, compare the result and filter point clouds.
+
+![Illustration summarising the global approach!](img/workflow_fuel_metrics.png)
+
+It's important to note that this diagram comes from code developed by INRAE.
 
 
 
@@ -29,7 +34,6 @@ This library can be used in different ways:
 * `.github/`: folder containing issue templates and GitHub Actions;
 * `.vscode/`: folder containing a VS Code configuration for the project;
 * `configs/`: folder containing YAML file to configure the code;
-* `doc/`: folder containing documentation .md files (e.g., install.md);
 * `data/`: folder containing data for tests;
 * `img/`: folder containing images;
 * `lidar_for_fuel/`: folder contains the code;
