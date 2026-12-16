@@ -14,6 +14,7 @@
 - Add main script "main_compare": compares the preprocessed clouds (step 1) of the IGN with the INRAE reference, point by point, and writes a Markdown report with histograms per tile; the compared dimensions.
 - Clouds comparison (step 1): the INRAE points without trajectory are those whose sensor is 0 or NaN, whatever "preprocessing.trajectory.nodata" (IGN side); "inrae" of "compare.clouds.dimensions" accepts a single name; the X and Y coordinates are scaled; the compared values are read as float (no wrap of the unsigned integer dimensions)
 - Clouds comparison (step 1): the coordinates are rounded to the cm half away from zero on value / 0.01, as the LAS writer of the IGN clouds (scale 0.01) does, so that the INRAE points at the mm are paired with the IGN points
+- UPDATE : in the "Preprocessing", the buildings (class 6) are kept ("preprocessing.filter.keep_values"), as in the INRAE clouds.
 
 # v0.3.0
 - Fix outliers : Classify statistical outliers using height above ground without removing points, and assign in classe "18"
