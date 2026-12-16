@@ -5,14 +5,19 @@ This repo contains the code [lidarForFuel](https://github.com/oliviermartin7/Lid
 
 ## Content
 
-lidarforfuel aims to compute fuel metrics from airborne LiDAR data and map them at a large scale. Currently, two R functions have been developed:
-1) fPCpretreatment: pretreatment of a point cloud
-2) pad_metrics: calculate PAD and
-3) ffuelmetrics2Rast(): computing fuel metrics. These functions can be used either at the plot scale for specific analyses on small areas or at a large scale using a catalog of LiDAR tiles from the lidR package.
+Lidar-for-fuel aims to compute fuel metrics from airborne LiDAR data and map them at a large scale. 
 
-![Illustration summarising the global approach!](img/readme_1_general.png)
+The main workflow has three steps:
+1. `fPCpretreatment()` has to match the `main_preprocessing.py` : normalizes the point cloud and adds sensor trajectory : in python, d has to match the 
+   information.
+2. `pad_metrics()` has to match the `main_pad_profile.py` : computes vertical plant area density (PAD) profiles.
+3. `ffuelmetricsRast()` has to match the `main_fuel_metrics.py` : derives fuel metrics from the profiles.
 
-It is important to note that the function fCBDprofile_fuelmetrics for computing fuel metrics/profile needs as entry a pretreated point cloud obtained with the fPCpretreatment.
+Other package functions can help you estimate sensor trajectories, calculate fuel mass per area from leaf mass area and wood density, compare the result and filter point clouds.
+
+![Illustration summarising the global approach!](img/workflow_fuel_metrics.png)
+
+It's important to note that this diagram comes from code developed by INRAE.
 
 
 
@@ -23,13 +28,279 @@ This library can be used in different ways:
 * installed with `pip` from pypi: ` pip install lidar_for_fuel`
 * used in a docker container: see documentation [Dockerfile](Dockerfile)
 
+
+## Launching the steps
+
+Each step is a [Hydra](https://hydra.cc) entry point: its parameters are in [configs/config.yaml](configs/config.yaml) and can be overridden on the command line. Each one runs on a single file (`io.input_filename`) or on all the files of a folder (`io.input_dir`), and writes its outputs in `io.output_dir`.
+
+
+### Step 1 — Preprocessing
+
+```bash
+python -m lidar_for_fuel.main_preprocessing io.input_dir=<point cloud dir> io.input_trajectory_dir=<trajectory dir> io.output_dir=<output dir>
+```
+
+Filters the classes of each tile, adds the height above ground ( `h_agl`) and the position of the sensor to its points (`X_sensor`, `Y_sensor`and `Z_sensor`), and detects the outliers.
+
+#### **Inputs**: 
+- `io.input_dir` : The folder which contains LAS/LAZ tiles; or only file, it must also use the parameter `io.input_filename`.
+- `io.input_trajectory_dir` : The folder which contains the trajectories in GeoJSON (`.json`) per flight axis, with `_axe_<PointSourceId>` in its name. 
+- The LiDAR HD `DTM` of each tile (0.5 m) is downloaded from the IGN Géoplateforme: an internet connection is required.
+
+#### **Parameters**: 
+- The `preprocessing` section of the config gives : 
+```
+  filter:  # Classes to keep 
+    dimension: Classification
+    keep_values: [1, 2, 3, 4, 5, 6, 9, 17, 18, 64, 67]  
+  filter_outlier: # Parameters for detecting the outliers with statistical method
+    mean_k: 5
+    multiplier: 10
+  normalize: # The heights above ground kept 
+    min_height_filter: -3
+    height_filter: 80
+  trajectory: #  The sensor position of the points without trajectory
+    nodata: 0
+```
+- The `DTM` section of the config gives :
+```
+dtm:
+  download:
+    resolution: 0.5 # Pixel size in metres
+    dtm_layer : "IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93"
+    timeout: 60
+    epsg: 2154
+  input_filename: null
+  output_subfolder: "DTM"
+  nodata_value: -9999  # h_agl value assigned to points on NoData DTM pixels
+
+```
+#### **Output**: 
+- `io.output_dir` : The folder which contains LAS/LAZ tileone `copc.laz` per tile, with the name of the input tile, input of step 2. The dimensions `h_abg` (height above ground), `X_sensor`, `Y_sensor` and `Z_sensor` are added; `Z` stays the altitude. The outliers are kept, in class 18. The points without DTM value are removed.
+
+Example: [scripts/example_launch_preprocessing.sh](scripts/example_launch_preprocessing.sh).
+
+
+### Step 2 — PAD profile
+
+```bash
+python -m lidar_for_fuel.main_pad_profile io.input_dir=<preprocessed tiles> io.output_dir=<output dir>
+```
+Computes vertical plant area density (PAD) profiles : 9 rasters (.GeoTiff).
+
+```
+    # 1. PAD (Plant Area Density), low strata (dz_low=0.5 m, 0-2 m, 4 strata)
+    "PAD_0.5_0":   ...,  # PAD between 0 and 0.5 m (m²/m³), capped at 5
+    "PAD_0.5_0.5": ...,  # PAD between 0.5 and 1 m
+    "PAD_0.5_1":   ...,  # PAD between 1 and 1.5 m
+    "PAD_0.5_1.5": ...,  # PAD between 1.5 and 2 m
+
+    # 2. PAD (Plant Area Density) profile (dz=1 m, 0-60 m, 60 strata)
+    "PAD_1_0":  ...,     # PAD between 0 and 1 m (m²/m³), capped at 5
+    "PAD_1_1":  ...,     # PAD between 1 and 2 m
+    "PAD_1_2":  ...,     # PAD between 2 and 3 m
+    # ...
+    "PAD_1_i":  ...,     # PAD between i and i+1 m
+    # ...
+    "PAD_1_59": ...,     # PAD between 59 and 60 m
+
+    # 3. Point classes per pixel (after temporal filtering, before vegetation/ground subsetting)
+    "Class_1":  ...,     # number of class 1 points (unclassified)
+    "Class_2":  ...,     # number of class 2 points (ground)
+    "Class_3":  ...,     # number of class 3 points (low vegetation)
+    "Class_4":  ...,     # number of class 4 points (medium vegetation)
+    "Class_5":  ...,     # number of class 5 points (high vegetation)
+    "Class_6":  ...,     # number of class 6 points (building)
+    "Class_9":  ...,     # number of class 9 points (water)
+    "Class_17": ...,     # number of class 17 points (bridge deck)
+    "Class_18": ...,     # number of class 18 points (high noise)
+    "Class_64": ...,     # number of class 64 points
+    "Class_66": ...,     # number of class 66 points
+    "Class_67": ...,     # number of class 67 points
+    "Total":    ...,     # number of points, all classes combined (>= sum of Class_*)
+
+    # 4. Number of incoming rays (N) per height stratum (main profile, dz=1 m)
+    "N_1_0":  ...,       # rays entering the 0-1 m stratum
+    "N_1_1":  ...,       # rays entering the 1-2 m stratum
+    # ...
+    "N_1_59": ...,       # rays entering the 59-60 m stratum
+
+    # 5. Number of intercepted rays (Ni) per height stratum (main profile, dz=1 m)
+    "Ni_1_0":  ...,      # interceptions in the 0-1 m stratum (<= N_1_0)
+    "Ni_1_1":  ...,      # interceptions in the 1-2 m stratum (<= N_1_1)
+    # ...
+    "Ni_1_59": ...,      # interceptions in the 59-60 m stratum (<= N_1_59)
+
+    # 6. Cover
+    "Cover_h_pad": ...,  # cover at the height_cover threshold (NaN if use_cover=False)
+    "Cover_2":     ...,  # vegetation cover above 2 m
+    "Cover_4":     ...,  # vegetation cover above 4 m
+    "Cover_6":     ...,  # vegetation cover above 6 m
+
+    # 7. Scan angle
+    "cos_theta": ...,    # mean cosine of the scan angle (1.0 if scanning_angle=False)
+
+    # 8. Dates, from filter_points_by_date
+    "Date_maj": ...,     # most frequent acquisition date (center of the ±deviation_days window)
+    "Date_min": ...,     # lower bound of the window: Date_maj - deviation_days
+    "Date_max": ...,     # upper bound of the window: Date_maj + deviation_days
+
+    # 9. Path length
+    "pl_facteur": ...,   # correction factor for computing the ray path length
+```
+
+#### **Inputs**: 
+- `io.input_dir` : The folder which contains LAS/LAZ tiles (.copc.laz), output of step 1; or only file, it must also use the parameter `io.input_filename`.
+
+#### **Parameters**: 
+- The `pad_profile` section of the config gives : 
+```
+pad_profile:
+  buffer:
+    size: 10  # buffer width (m) merged in from neighboring tiles to avoid edge effects
+  cos_theta:
+    scanning_angle: True
+    limit_N_points: 0 # Minimum number of point in the pixel/plot for computing profiles & metrics
+    limit_flight_agl: 800 # Limit flight height above ground in m. If the distance between the flight height and the ground and (Z_sensor - Zref) is lower than `limit_flight_agl`, NULL is returned
+  compute_ni_n:
+    z0: 0.0 # Minimum height of the first layer in meters
+    dz: 1.0 # Height of a layer in meters
+    nlayers: 60 # Number of layers
+    dz_low: 0.5
+    nlayers_low: 4
+    ground_margin: 0.1 # Margin between the ground (Z=0) and the minimum height of the first layer in meters. This margin is used to remove the points near the ground from the PAD computation
+  compute_cover:
+    cover_type: "all" # Should all returns or only first returns be considered for cover estimation
+    height_cover: 4.0 # The height from which the canopy cover should be estimated
+    use_cover: True #  Use cover for PAD estimates
+  compute_pad:
+    G: 0.5 # Leaf projection ratio
+    omega: 0.87 # Clumping factor
+    keep_values: [2, 3, 4, 5, 9]
+  create_raster: # Cosia grid
+    origin_x: 98039.75
+    origin_y: 7111486.75
+    resolution_factor: 10.0
+```
+
+#### **Output**: 
+- `io.output_dir` : The folder which contains 9 rasters (`.GeoTiff`) per tile, among which `{stem}_pad_profile_1m.tif`, the PAD of the 1 m strata (bands `PAD_{dz}_{h_bottom}`), input of step 3. 
+
+Example: [scripts/example_launch_pad_profile.sh](scripts/example_launch_pad_profile.sh).
+
+
+### Step 3 — Fuel metrics
+
+```bash
+python -m lidar_for_fuel.main_fuel_metrics io.input_dir=<step 2 output dir> io.output_dir=<output dir>
+```
+Derives fuel metrics from the profiles. the raster `fuel_metrics.tif` per tile contains 45 bands : 
+```
+    # All values are decimals, except ProfType* (integers stored as float32)
+
+    # 1. Fuel loads
+    "CLFL":  ...,              # canopy and ladder fuel load above canopy_height_threshold (kg/m²), >= 0
+    "FL_k1": ...,              # fuel load of the 1st stratum, uncorrected (kg/m²), >= 0
+    "FL_k2": ...,              # fuel load of the 2nd stratum, uncorrected (kg/m²), >= 0
+
+    # 2. Ladder fuel metrics, for each ladder threshold s (0p010, 0p020, 0p050)
+    "LadderBot_0p010": ...,    # bottom of the ladder fuel, s=0.010 (m), 0-60
+    "LadderBot_0p020": ...,    # bottom of the ladder fuel, s=0.020
+    "LadderBot_0p050": ...,    # bottom of the ladder fuel, s=0.050
+
+    "LadderTop_0p010": ...,    # top of the ladder fuel, s=0.010 (m), 0-60
+    "LadderTop_0p020": ...,    # top of the ladder fuel, s=0.020
+    "LadderTop_0p050": ...,    # top of the ladder fuel, s=0.050
+
+    "LadderLoad_0p010": ...,   # ladder fuel load, s=0.010 (kg/m²), >= 0
+    "LadderLoad_0p020": ...,   # ladder fuel load, s=0.020
+    "LadderLoad_0p050": ...,   # ladder fuel load, s=0.050
+
+    "SFLeq0_0p010": ...,       # equivalent surface fuel load, Perrakis (2025), simple formula, s=0.010 (kg/m²), >= 0
+    "SFLeq0_0p020": ...,       # same, s=0.020
+    "SFLeq0_0p050": ...,       # same, s=0.050
+
+    "SFLeq_intot_0p010": ...,  # equivalent surface fuel load, Perrakis (2025), integrated formula, s=0.010 (kg/m²), >= 0
+    "SFLeq_intot_0p020": ...,  # same, s=0.020
+    "SFLeq_intot_0p050": ...,  # same, s=0.050
+
+    # Profile type: 1 = no canopy
+    #               2 = canopy without ladder fuel
+    #               3 = ladder fuel continuous from the surface
+    #               4 = suspended ladder fuel
+    "ProfType_0p010": ...,     # profile type, s=0.010, in {1, 2, 3, 4}
+    "ProfType_0p020": ...,     # profile type, s=0.020
+    "ProfType_0p050": ...,     # profile type, s=0.050
+
+    "CFL_0p010": ...,          # canopy fuel load above LadderTop, s=0.010 (kg/m²), >= 0
+    "CFL_0p020": ...,          # canopy fuel load above LadderTop, s=0.020
+    "CFL_0p050": ...,          # canopy fuel load above LadderTop, s=0.050
+
+    "FSG_0p010": ...,          # fuel strata gap, s=0.010 (m), >= 0
+    "FSG_0p020": ...,          # fuel strata gap, s=0.020
+    "FSG_0p050": ...,          # fuel strata gap, s=0.050
+
+    # 3. Canopy heights
+    "CTH_0p0012": ...,         # canopy top height, density threshold 0.0012 (m), 0-60
+    "CTH_0p0100": ...,         # canopy top height, density threshold 0.0100 (m), 0-60
+    "CDH":    ...,             # dominant height, capped by CTH_0p0100 (m), 0-60
+    "CBH":    ...,             # canopy base height (m), 0-60
+    "CBH2":   ...,             # "continuous" canopy base height, main metric (m), >= canopy_height_threshold (1 m), <= 60
+    "FSG":    ...,             # copy of FSG_0p020 (default threshold) (m), >= 0
+    "CBHlow": ...,             # canopy base height searched in the lower part, between 1 m and CTH/3 (m), 0-60
+
+    # 4. CBD (Canopy Bulk Density) (kg/m³), between 0 and bd_max (1)
+    "CanBDmax":    ...,        # maximum CBD, used to find CBH
+    "CanBDmin":    ...,        # minimum CBD, used to find CBH
+    "CanBDlowmax": ...,        # maximum CBD in the lower part, used to find CBHlow
+    "CanBDlowmin": ...,        # minimum CBD in the lower part, used to find CBHlow
+    "CBDcan":      ...,        # mean CBD between CBH2 and min(CDH, CTH)
+
+    # CBD of the stratum whose lower bound equals CBH, CBH2 or CBHlow,
+    # taken from the CBD of the first computation (FMA cut at CHT)
+    "CBD_cbh":    ...,         # CBD of the stratum starting at CBH
+    "CBD_cbh2":   ...,         # CBD of the stratum starting at CBH2 (NaN when CBH2 does not come from 3A)
+    "CBD_cbhlow": ...,         # CBD of the stratum starting at CBHlow
+
+    # 5. Copies of the default threshold values (s=0p020)
+    "LFL":      ...,           # copy of LadderLoad_0p020 (kg/m²), >= 0
+    "CFL":      ...,           # copy of CFL_0p020 (kg/m²), >= 0
+    "ProfType": ...,           # copy of ProfType_0p020, in {1, 2, 3, 4}
+```
+
+#### **Inputs**: 
+- `io.input_dir` : The folder which contains `*_pad_profile_1m.tif` files (.GeoTiff), output of step 2; or only file, it must also use the parameter `io.input_filename`.
+
+#### **Parameters**: 
+- The `fuel_metrics` section of the config gives : 
+```
+fuel_metrics:
+  fma_can: 0.2543576 # Fuel mass area in kg/m2 for canopy
+  fma_shrub: 0.2543576 # Fuel mass area in kg/m2 for shrub
+  smooth_pad: false # If true PADval is smoothed by a moving average with a window of 3
+  ladder_fuel_bd_thresholds: [0.01, 0.02, 0.05] # Minimal bulk density thresholds for Ladder fuels (kg/m3)
+  canopy_height_threshold: 1 # Default minimal value of height in m for canopy/ladder (versus surface fuel) to look for CBH and CTH, typically 1 to 3 m (default 1m)
+  canopy_bd_thresh_frac: 0.3 # Fraction threshold to combine CBDmin and CBDmax to look for CBH (0.5 is average, 0.1 is close to CBDmin)
+  canopy_top_bd_thresholds: [0.0012, 0.01] # Minimal bulkDensity to look for CTH (canopy height but in terms of fuel<Height)
+  cbh_threshold_ratio: 0.333 # Ratio of total height above which we look for CBH
+  bd_max: 1 # Max value of bulk density kg/m3 for canopy (above CanopyHeightThreshold=1 m only) 
+  m_perrakis: 2.5 # M factor from Perrakis 2025
+  pad_max: 5 # PAD cap (m²/m³) applied when step 3 reads the PAD raster
+```
+
+#### **Output**: 
+- `io.output_dir` : The folder which contains `{stem}_fuel_metrics.tif` (`.GeoTiff`) per tile.
+
+
+Example: [scripts/example_launch_fuel_metrics.sh](scripts/example_launch_fuel_metrics.sh).
+
+
 ## Project tree
 
 
 * `.github/`: folder containing issue templates and GitHub Actions;
 * `.vscode/`: folder containing a VS Code configuration for the project;
 * `configs/`: folder containing YAML file to configure the code;
-* `doc/`: folder containing documentation .md files (e.g., install.md);
 * `data/`: folder containing data for tests;
 * `img/`: folder containing images;
 * `lidar_for_fuel/`: folder contains the code;
