@@ -136,21 +136,6 @@ def main(config: DictConfig):
     """Compare the IGN data with the INRAE ones, for each step of `compare.steps`, and write a report per tile
     and per step.
 
-    - "clouds": the preprocessed clouds of `<io.input_dir>/<compare.clouds.ign_folder>` with those of
-      `<compare.inrae_dir>/<compare.clouds.inrae_folder>` (`tiles_preprocessing/` and `preproc/` by default).
-    - "pad": the `*_pad_profile_1m.tif` rasters of `<io.input_dir>/<compare.pad.ign_folder>` with those of
-      `<compare.inrae_dir>/<compare.pad.inrae_folder>` (`io.input_dir` itself and `pad_1m/` by default).
-    - "fuel_metrics": the `*_fuel_metrics.tif` rasters of `<io.input_dir>/<compare.fuel_metrics.ign_folder>` with
-      those of `<compare.inrae_dir>/<compare.fuel_metrics.inrae_folder>` (`io.input_dir` itself and
-      `fuel_metrics/` by default), every band, after the INRAE bands of `compare.fuel_metrics.inrae_names` are
-      given their IGN name.
-
-    A null `ign_folder` or `inrae_folder` means `io.input_dir` or `compare.inrae_dir` itself.
-
-    It can run either on a single tile (`io.input_filename`, the name of the IGN cloud: the raster of a raster step
-    is `<stem of io.input_filename>_<compare.<step>.product.ign>.tif`, e.g. `_pad_profile_1m.tif`), or on all the
-    tiles of the IGN folders.
-
     Args:
         config (DictConfig): hydra configuration (configs/config.yaml by default).
 
