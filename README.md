@@ -76,7 +76,7 @@ dtm:
 
 ```
 #### **Output**: 
-- `io.output_dir` : The folder which contains LAS/LAZ tileone `copc.laz` per tile, with the name of the input tile, input of step 2. The dimensions `h_abg` (height above ground), `X_sensor`, `Y_sensor` and `Z_sensor` are added; `Z` stays the altitude. The outliers are kept, in class 18. The points without DTM value are removed.
+- `io.output_dir` : The folder which contains LAS/LAZ tileone `copc.laz` per tile, with the name of the input tile, input of step 2. The dimensions `h_agl` (height above ground), `X_sensor`, `Y_sensor` and `Z_sensor` are added; `Z` stays the altitude. The outliers are kept, in class 18. The points without DTM value are removed.
 
 Example: [scripts/example_launch_preprocessing.sh](scripts/example_launch_preprocessing.sh).
 
