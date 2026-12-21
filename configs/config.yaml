@@ -84,15 +84,14 @@ fuel_metrics:
 compare:
   inrae_dir: null  # directory of the INRAE run, with its preprocessed clouds in preproc/
   clouds:
-    # Differences IGN - INRAE on the paired points. "inrae": accepted names, the first one found is used (they
-    # depend on the run). "sensor": unknown for the points without trajectory (IGN: preprocessing.trajectory.nodata
+    # "sensor": unknown for the points without trajectory (IGN: preprocessing.trajectory.nodata
     # or NaN; INRAE: 0 or NaN)
     dimensions:
       - {label: "Position X du capteur", ign: X_sensor, inrae: [Easting, X_sensor], sensor: true}
       - {label: "Position Y du capteur", ign: Y_sensor, inrae: [Northing, Y_sensor], sensor: true}
       - {label: "Position Z du capteur", ign: Z_sensor, inrae: [Elevation, Z_sensor], sensor: true}
       - {label: "Z normalisé", ign: h_abg, inrae: [Z]}
-    # Real altitude, used with X and Y to pair the points (Z is the normalized height in the INRAE clouds)
+    # Real altitude
     ign_altitude: Z
     inrae_altitude: Zref
     # Share of the IGN tile that an INRAE tile must cover to be read. The INRAE tiles (500 m) are shifted from the
@@ -101,11 +100,9 @@ compare:
     min_inrae_share: 0.2
     min_coverage: 0.99  # share of the tile covered by the kept INRAE tiles below which the report warns
   pad:
-    # Folders of the step 2 rasters in io.input_dir (e.g. "pad") and in compare.inrae_dir. null: the directory itself
     ign_folder: null
     inrae_folder: pad_1m
-    # Suffix of the IGN rasters (<tile>_<ign>.tif) and of the INRAE ones (*_<inrae>.tif), prefix of the compared
-    # bands (whatever the case): the other INRAE bands are ignored
+    # Suffix of the IGN rasters 
     product: {ign: pad_profile_1m, inrae: pad_1m, bands: PAD_1_}
     # Share of the IGN tile that an INRAE raster must cover to be read. The INRAE rasters (500 m) are shifted from
     # the IGN tiles: 4 of them cover about 25 % of the tile each, a few more only a strip of its edges. The parts of
@@ -113,6 +110,16 @@ compare:
     min_inrae_share: 0.2
     min_coverage: 0.99  # share of the tile covered by the kept INRAE rasters below which the report warns
   fuel_metrics:
+    ign_folder: null
+    inrae_folder: fuel_metrics
+    # Suffix of the IGN rasters 
+    product: {ign: fuel_metrics, inrae: fuel_metrics, bands: ""}
+    # Names of the INRAE bands named differently from the IGN ones: INRAE name -> IGN name, whatever the case.
+    inrae_names: {FL_k1.NA: FL_k1, FL_k2.NA: FL_k2}
+    # As for the pad step
+    min_inrae_share: 0.2
+    min_coverage: 0.99  # share of the tile covered by the kept INRAE rasters below which the report warns
+
 
 dtm:
   download:
