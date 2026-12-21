@@ -43,7 +43,7 @@ def _points(n: int, gpstime: np.ndarray) -> dict:
         gpstime=gpstime,
         x=zeros.copy(),
         y=zeros.copy(),
-        h_abg=zeros.copy(),
+        h_agl=zeros.copy(),
         z=zeros.copy(),
         return_number=zeros.copy(),
         classification=zeros.copy(),
@@ -189,8 +189,8 @@ def test_pad_metrics_core_pad_nonzero_for_stratum_with_vegetation():
     gpstime = np.zeros(n, dtype=np.float64)
     points = _points(n, gpstime)
     # 5 vegetation returns (class 2, in keep_values) landing in stratum min_layer=5
-    # (h_abg=5.5 falls in (5, 6] with dz=1).
-    points["h_abg"][10:15] = 5.5
+    # (h_agl=5.5 falls in (5, 6] with dz=1).
+    points["h_agl"][10:15] = 5.5
     points["classification"][10:15] = 2.0
 
     result = pad_metrics_core(
@@ -204,7 +204,7 @@ def test_pad_metrics_core_pad_nonzero_for_stratum_with_vegetation():
     # The 5 vegetation hits landed in stratum min_layer=5, as expected.
     assert result["Ni_1_5"] == 5
     assert result["PAD_1_5"] > 0.0
-    # max(h_abg[veg_gnd]) = 5.5 -> min_empty = ceil(5.5/1)*1 = 6.0 -> the
+    # max(h_agl[veg_gnd]) = 5.5 -> min_empty = ceil(5.5/1)*1 = 6.0 -> the
     # stratum holding the vegetation itself (min_layer=5) survives, but every
     # stratum above it is still forced to 0.
     assert all(result[f"PAD_1_{i}"] == 0.0 for i in range(6, _DEFAULT_PARAMS["nlayers"]))
@@ -302,7 +302,7 @@ def test_pad_metrics_core_real_las_returns_coherent_output_values():
         gpstime=points["GpsTime"].astype(np.float64),
         x=points["X"].astype(np.float64),
         y=points["Y"].astype(np.float64),
-        h_abg=points["h_abg"].astype(np.float64),
+        h_agl=points["h_agl"].astype(np.float64),
         z=points["Z"].astype(np.float64),
         return_number=points["ReturnNumber"].astype(np.float64),
         classification=points["Classification"].astype(np.float64),

@@ -79,11 +79,11 @@ def test_write_report_different_counts(clouds, edit_cloud):
 def test_write_report_statistics(clouds, edit_cloud):
     def spread_heights(las):
         # The differences with INRAE go from -0.4 to 1.599 m, every mm
-        las["h_abg"] = np.array(las["h_abg"]) - 0.9 + np.arange(clouds.n_points) / 1000
+        las["h_agl"] = np.array(las["h_agl"]) - 0.9 + np.arange(clouds.n_points) / 1000
 
     edit_cloud(clouds.ign_file, spread_heights)
 
-    row = "| Z normalisé | h_abg (IGN) − Z (INRAE) | 2000 | +0,5995 | 0,6797 | 0,8323 |"
+    row = "| Z normalisé | h_agl (IGN) − Z (INRAE) | 2000 | +0,5995 | 0,6797 | 0,8323 |"
     assert row in _report(clouds).splitlines()
 
 
@@ -130,7 +130,7 @@ def test_write_report_points_without_trajectory(clouds, edit_cloud):
 
     assert "| Points sans trajectoire | 2000 | 0 |" in text
     assert "| Position X du capteur | X_sensor (IGN) − Easting ou X_sensor (INRAE) | 0 | — | — | — |" in text
-    assert "| Z normalisé | h_abg (IGN) − Z (INRAE) | 2000 | +0,5 |" in text
+    assert "| Z normalisé | h_agl (IGN) − Z (INRAE) | 2000 | +0,5 |" in text
 
 
 def test_plot_histograms_odd_number_of_dimensions(clouds, monkeypatch, tmp_path):
@@ -149,11 +149,11 @@ def test_plot_histograms_odd_number_of_dimensions(clouds, monkeypatch, tmp_path)
 
 
 def test_write_report_uses_the_parameters(clouds):
-    params = clouds.params | {"dimensions": [Dimension("Hauteur", "h_abg", ("Z",))]}
+    params = clouds.params | {"dimensions": [Dimension("Hauteur", "h_agl", ("Z",))]}
     result = clouds.compare(**params)
 
     text = write_report(result, clouds.output_dir, min_coverage=1.01).read_text(encoding="utf-8")
 
-    assert "| Hauteur | h_abg (IGN) − Z (INRAE) | 2000 | +0,5 |" in text
+    assert "| Hauteur | h_agl (IGN) − Z (INRAE) | 2000 | +0,5 |" in text
     assert "| Position X du capteur" not in text
     assert "> **Attention :** les dalles INRAE ne couvrent que" in text  # below min_coverage = 101 %

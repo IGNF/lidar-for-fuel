@@ -71,7 +71,7 @@ def clouds(tmp_path, clouds_parameters):
     classes = np.where(np.arange(N_POINTS) < 10, 18, 5)
     sensor = np.full(N_POINTS, 1000.0)
 
-    ign_extra = {"h_abg": height + 0.5, "X_sensor": sensor + 0.1, "Y_sensor": sensor, "Z_sensor": sensor - 0.2}
+    ign_extra = {"h_agl": height + 0.5, "X_sensor": sensor + 0.1, "Y_sensor": sensor, "Z_sensor": sensor - 0.2}
     ign_dir, inrae_dir = tmp_path / "ign", tmp_path / "inrae"
     ign_file = _write_cloud(ign_dir / "tiles_preprocessing" / IGN_NAME, x, y, altitude, classes, ign_extra)
     for name, part, outside_y in (

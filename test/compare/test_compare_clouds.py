@@ -65,7 +65,7 @@ def test_compute_statistics_without_value():
 @pytest.fixture
 def two_ign_tiles(clouds, write_cloud):
     """Second IGN tile, 0516_6856, that no INRAE cloud touches, and .copc.laz copies on both sides."""
-    extra = {name: np.ones(2) for name in ("h_abg", "X_sensor", "Y_sensor", "Z_sensor")}
+    extra = {name: np.ones(2) for name in ("h_agl", "X_sensor", "Y_sensor", "Z_sensor")}
     write_cloud(
         clouds.preproc_ign_dir / "B_0516_6856.laz", [516100, 516900], [6855100, 6855900], [300, 301], [5, 5], extra
     )
@@ -365,7 +365,7 @@ def test_compare_clouds_point_outside_the_tile_raises_with_the_file_name(clouds,
 # --- Missing dimensions -----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("producer, dimension", [("ign", "h_abg"), ("inrae", "Zref"), ("inrae", "Easting")])
+@pytest.mark.parametrize("producer, dimension", [("ign", "h_agl"), ("inrae", "Zref"), ("inrae", "Easting")])
 def test_compare_clouds_missing_dimension_raises(clouds, edit_cloud, producer, dimension):
     path = clouds.ign_file if producer == "ign" else clouds.preproc_inrae_dir / "north_preproc.laz"
     edit_cloud(path, lambda las: las.remove_extra_dim(dimension))
@@ -381,18 +381,18 @@ def test_dimensions_from_config():
     dimensions = dimensions_from_config(
         [
             {"label": "Position X du capteur", "ign": "X_sensor", "inrae": ["Easting"], "sensor": True},
-            {"label": "H", "ign": "h_abg", "inrae": ["Z"]},
+            {"label": "H", "ign": "h_agl", "inrae": ["Z"]},
         ]
     )
 
     assert dimensions == [
         Dimension("Position X du capteur", "X_sensor", ("Easting",), True),
-        Dimension("H", "h_abg", ("Z",), False),
+        Dimension("H", "h_agl", ("Z",), False),
     ]
 
 
 def test_dimensions_from_config_accepts_a_single_inrae_name():
-    [dimension] = dimensions_from_config([{"label": "H", "ign": "h_abg", "inrae": "Zref"}])
+    [dimension] = dimensions_from_config([{"label": "H", "ign": "h_agl", "inrae": "Zref"}])
 
     assert dimension.inrae == ("Zref",)
 
@@ -442,7 +442,7 @@ def test_compare_clouds_without_sensor_dimension(clouds, edit_cloud):
             las[name] = np.zeros(len(las.points))
 
     edit_cloud(clouds.ign_file, remove_trajectory)
-    params = clouds.params | {"dimensions": [Dimension("H", "h_abg", ("Z",))]}
+    params = clouds.params | {"dimensions": [Dimension("H", "h_agl", ("Z",))]}
 
     result = clouds.compare(**params)
 
@@ -453,7 +453,7 @@ def test_compare_clouds_without_sensor_dimension(clouds, edit_cloud):
 
 def test_compare_clouds_uses_the_altitude_parameters(clouds):
     # Pairing on the normalized height of both clouds: the IGN one is 0.5 m higher, so no point is paired
-    params = clouds.params | {"ign_altitude": "h_abg", "inrae_altitude": "Z"}
+    params = clouds.params | {"ign_altitude": "h_agl", "inrae_altitude": "Z"}
 
     result = clouds.compare(**params)
 

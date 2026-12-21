@@ -10,7 +10,10 @@ from lidar_for_fuel.pad_profile.create_raster import (
     build_pad_aggregation,
     compute_pixel_aggregates,
 )
-from lidar_for_fuel.pad_profile.export_raster import _select_stratum_columns, export_raster
+from lidar_for_fuel.pad_profile.export_raster import (
+    _select_stratum_columns,
+    export_raster,
+)
 
 _GLOBAL_ORIGIN_X = 98029.75
 _GLOBAL_ORIGIN_Y = 6045536.75
@@ -52,7 +55,7 @@ def _pixel_points_df(x: float, y: float, n: int = 5) -> pd.DataFrame:
             "GpsTime": np.full(n, 100.0),
             "X": np.full(n, x),
             "Y": np.full(n, y),
-            "h_abg": np.linspace(0.5, 3.0, n),
+            "h_agl": np.linspace(0.5, 3.0, n),
             "Z": np.full(n, 200.0),
             "ReturnNumber": np.full(n, 1.0),
             "Classification": np.full(n, 4.0),
@@ -296,7 +299,7 @@ def test_export_raster_real_las_tile_writes_inspectable_geotiffs():
             "GpsTime": np.asarray(cloud.gps_time),
             "X": np.asarray(cloud.x),
             "Y": np.asarray(cloud.y),
-            "h_abg": np.asarray(cloud.h_abg),
+            "h_agl": np.asarray(cloud.h_agl),
             "Z": np.asarray(cloud.z),
             "ReturnNumber": np.asarray(cloud.return_number),
             "Classification": np.asarray(cloud.classification),

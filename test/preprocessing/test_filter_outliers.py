@@ -12,7 +12,7 @@ _LAS_DTYPE = np.dtype(
         ("X", np.float64),
         ("Y", np.float64),
         ("Z", np.float64),
-        ("h_abg", np.float64),
+        ("h_agl", np.float64),
         ("Intensity", np.uint16),
         ("ReturnNumber", np.uint8),
         ("NumberOfReturns", np.uint8),
@@ -25,7 +25,7 @@ _OUTLIER_XYZ = [(500.0, 500.0, 500.0), (1000.0, 1000.0, 1000.0)]
 
 
 def _make_point_cloud_with_outliers() -> np.ndarray:
-    """10x10 grid at ground altitude 100 m + 2 outliers; h_abg = Z - 100 m."""
+    """10x10 grid at ground altitude 100 m + 2 outliers; h_agl = Z - 100 m."""
     normal = [(float(x), float(y), 100.0) for x in range(10) for y in range(10)]
     all_pts = normal + _OUTLIER_XYZ
     pts = np.zeros(len(all_pts), dtype=_LAS_DTYPE)
@@ -33,7 +33,7 @@ def _make_point_cloud_with_outliers() -> np.ndarray:
         pts[i]["X"] = x
         pts[i]["Y"] = y
         pts[i]["Z"] = z
-        pts[i]["h_abg"] = z - 100.0
+        pts[i]["h_agl"] = z - 100.0
         pts[i]["Classification"] = 2
     return pts
 
@@ -47,7 +47,7 @@ def _make_pipeline(pts: np.ndarray) -> pdal.Pipeline:
 def test_outliers_are_classified_as_18_and_preserved(tmp_path):
     """Keep points and heights, save/restore Z, and classify only outliers as 18."""
     pts = _make_point_cloud_with_outliers()
-    assert np.all(pts["Z"] != pts["h_abg"])
+    assert np.all(pts["Z"] != pts["h_agl"])
 
     result = detect_outliers(_make_pipeline(pts), mean_k=5, multiplier=3.0)
     result |= pdal.Writer.las(
@@ -69,8 +69,8 @@ def test_outliers_are_classified_as_18_and_preserved(tmp_path):
     # The temporary Zref is not exported, and normalized heights are unchanged.
     assert "Zref" not in {dimension.name for dimension in las.point_format.extra_dimensions}
     expected_by_xyz = {(p["X"], p["Y"], p["Z"]): p for p in pts}
-    for xyz, height in zip(out_xyz, las["h_abg"]):
-        assert height == expected_by_xyz[xyz]["h_abg"]
+    for xyz, height in zip(out_xyz, las["h_agl"]):
+        assert height == expected_by_xyz[xyz]["h_agl"]
 
     # Only the isolated points must be reclassified; the dense cluster stays in class 2.
     outlier_xyz = set(_OUTLIER_XYZ)
@@ -78,8 +78,8 @@ def test_outliers_are_classified_as_18_and_preserved(tmp_path):
     np.testing.assert_array_equal(las.classification, expected_classification)
 
 
-@pytest.mark.parametrize("isolated_dimension", ["h_abg", "Z"])
-def test_outlier_detection_uses_h_abg_and_restores_z(tmp_path, isolated_dimension):
+@pytest.mark.parametrize("isolated_dimension", ["h_agl", "Z"])
+def test_outlier_detection_uses_h_agl_and_restores_z(tmp_path, isolated_dimension):
     """Only height-normalized isolation matters; original coordinates survive export."""
     pts = _make_point_cloud_with_outliers()[:-2].copy()
     pts["Z"] = 200.0
@@ -95,19 +95,19 @@ def test_outlier_detection_uses_h_abg_and_restores_z(tmp_path, isolated_dimensio
     assert len(las.points) == len(original)
     # Match points by XY rather than assuming that PDAL preserves their order.
     expected_by_xy = {(p["X"], p["Y"]): p for p in original}
-    for x, y, z, height, classification in zip(las.x, las.y, las.z, las["h_abg"], las.classification):
+    for x, y, z, height, classification in zip(las.x, las.y, las.z, las["h_agl"], las.classification):
         point = expected_by_xy.pop((x, y))
         assert z == point["Z"]
-        assert height == point["h_abg"]
-        assert classification == (18 if point["h_abg"] >= 500.0 else 2)
+        assert height == point["h_agl"]
+        assert classification == (18 if point["h_agl"] >= 500.0 else 2)
     assert not expected_by_xy
     np.testing.assert_array_equal(pts, original)
 
 
-def test_outlier_detection_requires_h_abg():
+def test_outlier_detection_requires_h_agl():
     """Missing normalized heights must fail rather than silently using raw Z."""
     pts = _make_point_cloud_with_outliers()
-    pts = pts[[name for name in pts.dtype.names if name != "h_abg"]].copy()
+    pts = pts[[name for name in pts.dtype.names if name != "h_agl"]].copy()
 
-    with pytest.raises(RuntimeError, match="h_abg"):
+    with pytest.raises(RuntimeError, match="h_agl"):
         detect_outliers(_make_pipeline(pts)).execute()

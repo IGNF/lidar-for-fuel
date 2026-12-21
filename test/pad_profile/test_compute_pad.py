@@ -27,7 +27,7 @@ def _no_veg_gnd_filter(n: int) -> np.ndarray:
 
 
 @pytest.mark.parametrize(
-    "cover_h_pad,use_cover,h_abg,height_cover",
+    "cover_h_pad,use_cover,h_agl,height_cover",
     [
         # use_cover=False -> no cover logic at all.
         (np.nan, False, np.array([5.0]), 2.0),
@@ -35,7 +35,7 @@ def _no_veg_gnd_filter(n: int) -> np.ndarray:
         (0.0, True, np.array([5.0]), 2.0),
         # An upper-stratum NRD (0.6) exactly equals cover_h_pad -> falls back.
         (0.6, True, np.array([5.0]), 2.0),
-        # height_cover >= max(h_abg) -> every stratum is below height_cover so
+        # height_cover >= max(h_agl) -> every stratum is below height_cover so
         # cover_h_pad_v is all 1 and the cover formula reduces to the basic one anyway.
         (0.5, True, np.array([3.5]), 5.0),
     ],
@@ -46,11 +46,11 @@ def _no_veg_gnd_filter(n: int) -> np.ndarray:
         "height_cover_above_max",
     ],
 )
-def test_compute_pad_basic_formula_cases(cover_h_pad, use_cover, h_abg, height_cover):
+def test_compute_pad_basic_formula_cases(cover_h_pad, use_cover, h_agl, height_cover):
     result = compute_pad(
         NRD=_NRD,
         Gf=_GF,
-        h_abg=h_abg,
+        h_agl=h_agl,
         veg_gnd=_no_veg_gnd_filter(1),
         height_cover=height_cover,
         cover_h_pad=cover_h_pad,
@@ -64,7 +64,7 @@ def test_compute_pad_basic_formula_cases(cover_h_pad, use_cover, h_abg, height_c
 
 
 @pytest.mark.parametrize(
-    "cover_h_pad,use_cover,h_abg,veg_gnd,ground_margin,expected",
+    "cover_h_pad,use_cover,h_agl,veg_gnd,ground_margin,expected",
     [
         # Nominal cover-corrected formula: cover_h_pad_v is 1 below height_cover,
         # cover_h_pad (0.9) at/above it.
@@ -85,7 +85,7 @@ def test_compute_pad_basic_formula_cases(cover_h_pad, use_cover, h_abg, height_c
             0.1,
             _BASIC_FORMULA * np.array([1 / 0.9, 1.0, 1.0, 1.0]),
         ),
-        # max(h_abg[veg_gnd]) = 1.5 -> min_empty = ceil(1.5/1)*1 = 2.0 -> strata
+        # max(h_agl[veg_gnd]) = 1.5 -> min_empty = ceil(1.5/1)*1 = 2.0 -> strata
         # at/above it are forced to 0, even though NRDc would give a nonzero value.
         (
             np.nan,
@@ -107,12 +107,12 @@ def test_compute_pad_basic_formula_cases(cover_h_pad, use_cover, h_abg, height_c
         "no_veg_gnd_points_zeroes_every_stratum",
     ],
 )
-def test_compute_pad_value_cases(cover_h_pad, use_cover, h_abg, veg_gnd, ground_margin, expected):
+def test_compute_pad_value_cases(cover_h_pad, use_cover, h_agl, veg_gnd, ground_margin, expected):
     params = dict(_COMMON, ground_margin=ground_margin)
     result = compute_pad(
         NRD=_NRD,
         Gf=_GF,
-        h_abg=h_abg,
+        h_agl=h_agl,
         veg_gnd=veg_gnd,
         height_cover=2.0,
         cover_h_pad=cover_h_pad,
