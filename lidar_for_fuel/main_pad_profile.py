@@ -86,11 +86,11 @@ def pad_profile_one_tile(
         z0 (float): Bottom height of the first stratum (m). Default 0.
         dz (float): Stratum thickness of the main PAD profile (m). Default 1.
         nlayers (int | None): Number of strata above z0 for the main PAD
-            profile. If None, derived from `max(h_abg)`. Default 60.
+            profile. If None, derived from `max(h_agl)`. Default 60.
         dz_low (float): Stratum thickness of the low-strata PAD band (m).
             Default 0.5.
         nlayers_low (int | None): Number of strata above z0 for the
-            low-strata PAD band. If None, derived from `max(h_abg)`. Default 4.
+            low-strata PAD band. If None, derived from `max(h_agl)`. Default 4.
         ground_margin (float): Margin above `z0` excluded from the first stratum
             (m). Default 0.1.
         cover_type (str): Either "first" (cover estimated from first returns

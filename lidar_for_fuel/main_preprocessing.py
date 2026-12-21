@@ -20,7 +20,7 @@ from lidar_for_fuel.preprocessing.add_trajectory import add_trajectory_to_points
 from lidar_for_fuel.preprocessing.download_dtm_from_geoplateforme import download_dtm
 from lidar_for_fuel.preprocessing.filter_outliers import detect_outliers
 from lidar_for_fuel.preprocessing.normalize_height_by_dtm import (
-    add_h_abg,
+    add_h_agl,
     filter_z_by_height,
 )
 from lidar_for_fuel.preprocessing.validate_lidar_file import check_lidar_file
@@ -61,7 +61,7 @@ def preprocess_one_tile(
         srid: Spatial reference of the input file. Default: EPSG:2154.
         filter_dimension: LiDAR dimension used for class filtering. Default: Classification.
         filter_values: Classification values to keep (config.preprocessing.filter.keep_values).
-        nodata_value: Value assigned to h_abg for NoData DTM pixels. Default: -9999.
+        nodata_value: Value assigned to h_agl for NoData DTM pixels. Default: -9999.
         min_height_filter: Minimum height above ground to keep (m). Default: -3.
         height_filter: Maximum height above ground to keep (m). Default: 80.
         trajectory_nodata: Value for sensor fields when no trajectory is found. Default: 0.
@@ -84,10 +84,10 @@ def preprocess_one_tile(
     if dtm_path is None:
         with tempfile.TemporaryDirectory() as tmp_dtm_dir:
             dtm_path = download_dtm(filename, input_dir, dtm_layer, tmp_dtm_dir, dtm_epsg, dtm_resolution, dtm_timeout)
-            points = add_h_abg(points, dtm_path, nodata_value=nodata_value)
+            points = add_h_agl(points, dtm_path, nodata_value=nodata_value)
             points = filter_z_by_height(points, min_height_filter, height_filter)
     else:
-        points = add_h_abg(points, dtm_path, nodata_value=nodata_value)
+        points = add_h_agl(points, dtm_path, nodata_value=nodata_value)
         points = filter_z_by_height(points, min_height_filter, height_filter)
 
     points = add_trajectory_to_points(points, trajectory_dir, trajectory_nodata)

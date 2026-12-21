@@ -90,7 +90,7 @@ compare:
       - {label: "Position X du capteur", ign: X_sensor, inrae: [Easting, X_sensor], sensor: true}
       - {label: "Position Y du capteur", ign: Y_sensor, inrae: [Northing, Y_sensor], sensor: true}
       - {label: "Position Z du capteur", ign: Z_sensor, inrae: [Elevation, Z_sensor], sensor: true}
-      - {label: "Z normalisé", ign: h_abg, inrae: [Z]}
+      - {label: "Z normalisé", ign: h_agl, inrae: [Z]}
     # Real altitude
     ign_altitude: Z
     inrae_altitude: Zref
@@ -129,7 +129,7 @@ dtm:
     epsg: 2154
   input_filename: null
   output_subfolder: "DTM"
-  nodata_value: -9999  # h_abg value assigned to points on NoData DTM pixels
+  nodata_value: -9999  # h_agl value assigned to points on NoData DTM pixels
 
 hydra:
   output_subdir: null

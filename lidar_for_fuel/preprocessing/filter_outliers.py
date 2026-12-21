@@ -15,17 +15,17 @@ def detect_outliers(
     multiplier: float = 10.0,
 ) -> pdal.Pipeline:
     """
-    Classify outliers using distances in (X, Y, h_abg), preserving all points.
+    Classify outliers using distances in (X, Y, h_agl), preserving all points.
 
     For each point, compute the average distance to its k nearest neighbors.
     Points exceeding the statistical threshold are classified as 18.
-    Save the original altitude in Zref, temporarily replace Z with h_abg for
-    detection, then restore Z. The h_abg dimension is required and unchanged.
+    Save the original altitude in Zref, temporarily replace Z with h_agl for
+    detection, then restore Z. The h_agl dimension is required and unchanged.
     The pipeline is executed and the temporary Zref dimension is dropped, so it is
     not exported.
 
     Args:
-        input_pipeline (pdal.Pipeline): Pipeline containing normalized heights in h_abg.
+        input_pipeline (pdal.Pipeline): Pipeline containing normalized heights in h_agl.
         mean_k (int) : Mean number of neighbors (statistical method only from PDAL). (Default = 5)
         multiplier (float): Standard deviation threshold (statistical method only). (Default = 10.0)
 
@@ -34,7 +34,7 @@ def detect_outliers(
 
     """
     pipeline = input_pipeline | pdal.Filter.ferry(dimensions="Z=>Zref")
-    pipeline |= pdal.Filter.ferry(dimensions="h_abg=>Z")
+    pipeline |= pdal.Filter.ferry(dimensions="h_agl=>Z")
     pipeline |= pdal.Filter.outlier(
         method="statistical",
         mean_k=mean_k,

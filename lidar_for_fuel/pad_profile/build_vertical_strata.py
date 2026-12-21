@@ -12,7 +12,7 @@ def build_vertical_strata(
     dz: float,
     nlayers: int | None,
     ground_margin: float,
-    h_abg: np.ndarray | None,
+    h_agl: np.ndarray | None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Build the break sequence used to bin point heights into PAD strata.
 
@@ -20,12 +20,12 @@ def build_vertical_strata(
         z0 (float): Minimum height of the first layer in meters. Default 0 meters.
         dz (float): Height of a layer in meters. Default 1 meters.
         nlayers (int | None): Number of strata above z0. If None, derived from
-            `h_abg`: z_max_pad is the smallest multiple of dz that is >= max(h_abg).
+            `h_agl`: z_max_pad is the smallest multiple of dz that is >= max(h_agl).
             Default 60.
         ground_margin (float): Margin between the ground (Z=0) and the minimum height of the first layer in meters.
             This margin is used to remove the points near the ground from the PAD computation.
             Default 0.1 meters.
-        h_abg (np.ndarray | None): Normalized height above ground, required
+        h_agl (np.ndarray | None): Normalized height above ground, required
             only when `nlayers` is None. Ignored otherwise. (R's `Z`).
 
     Returns:
@@ -35,15 +35,15 @@ def build_vertical_strata(
         `min_layer_theory` is `breaks[:-1]` theoretical min height for each layer (not considering ground-margin).
 
     Raises:
-        ValueError: If `nlayers` is None and `h_abg` is not provided or is empty.
+        ValueError: If `nlayers` is None and `h_agl` is not provided or is empty.
     """
     # Determine the top of the grid (z_max_pad), the highest stratum edge.
     if nlayers is None:
-        if h_abg is None or len(h_abg) == 0:
-            raise ValueError("h_abg must be a non-empty array when nlayers is None")
+        if h_agl is None or len(h_agl) == 0:
+            raise ValueError("h_agl must be a non-empty array when nlayers is None")
         # No fixed number of strata was given: derive it from the data, rounding
         # the highest point up to the next multiple of dz so no point is cut off.
-        z_max_pad = math.ceil(float(np.max(h_abg)) / dz) * dz
+        z_max_pad = math.ceil(float(np.max(h_agl)) / dz) * dz
     else:
         z_max_pad = z0 + dz * nlayers
 
