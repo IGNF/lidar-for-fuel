@@ -7,7 +7,7 @@ import pytest
 from lidar_for_fuel.pad_profile.calculate_pad_profile import pad_metrics_core
 
 _REAL_PREPROCESSED_LAS = Path(
-    "data/pointcloud/test_semis_2024_0751_6690_LA93_IGN69_filter_trajectory_1311_preprocessed.laz"
+    "data/pointcloud/test_semis_2024_0751_6690_LA93_IGN69_filter_trajectory_1311_preprocessed.copc.laz"
 )
 _SECONDS_PER_DAY = 86_400
 

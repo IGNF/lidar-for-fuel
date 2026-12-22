@@ -95,7 +95,7 @@ def test_add_zref_flat_dtm(tmp_path, n_pixels, pixel_size, west, south):
     result = add_h_agl(_make_points([(x, y, _GROUND_Z + 7.0)]), dtm, nodata_value=_NODATA_VALUE)
 
     assert isinstance(result, np.ndarray)
-    assert "h_agl" in result.dtype.names
+    assert result.dtype["h_agl"] == np.float32
     np.testing.assert_allclose(result["h_agl"][0], 7.0, atol=1e-3)
 
 
