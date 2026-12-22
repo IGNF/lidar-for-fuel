@@ -50,10 +50,10 @@ def _compare_clouds_step(config: DictConfig, ign_dir: Path, inrae_dir: Path, out
     filenames = [config.io.input_filename] if config.io.input_filename else None
     matches = match_tiles(ign_dir, inrae_dir, config.tile_geometry.tile_width, clouds.min_inrae_share, filenames)
     if not matches:
-        logger.warning("No *.laz file in the input directory (%s): nothing to process", ign_dir)
+        logger.warning("No *.copc.laz file in the input directory (%s): nothing to process", ign_dir)
 
     for match in matches:
-        logger.info("Processing tile : %s", match.ign_file.stem)
+        logger.info("Processing tile : %s", match.ign_file.stem.removesuffix(".copc"))
         try:
             result = compare_clouds(
                 match,
@@ -92,7 +92,8 @@ def _compare_raster_step(
     inrae_names = OmegaConf.to_container(inrae_names, resolve=True) if inrae_names else None
     suffix = f"_{product.ign}.tif"
     if config.io.input_filename:
-        ign_files = [ign_dir / f"{Path(config.io.input_filename).stem}{suffix}"]
+        tile_stem = Path(config.io.input_filename).stem.removesuffix(".copc")
+        ign_files = [ign_dir / f"{tile_stem}{suffix}"]
         if not ign_files[0].is_file():
             raise FileNotFoundError(f"The IGN raster ({ign_files[0]}) doesn't exist.")
     else:

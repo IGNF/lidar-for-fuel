@@ -73,6 +73,13 @@ def test_mixed_psid_nodata_only_for_missing(tmp_path):
 
     result = add_trajectory_to_points(points, str(tmp_path), nodata=0)
 
+    # X and Y stay in float64: float32 is too coarse for the Lambert-93 coordinates
+    assert [result.dtype[name] for name in ("X_sensor", "Y_sensor", "Z_sensor")] == [
+        np.float64,
+        np.float64,
+        np.float32,
+    ]
+
     mask_known = result["PointSourceId"] == 1
     mask_missing = result["PointSourceId"] == 99
 

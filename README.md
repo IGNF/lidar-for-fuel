@@ -76,7 +76,7 @@ dtm:
 
 ```
 #### **Output**: 
-- `io.output_dir` : The folder which contains LAS/LAZ tileone `copc.laz` per tile, with the name of the input tile, input of step 2. The dimensions `h_agl` (height above ground), `X_sensor`, `Y_sensor` and `Z_sensor` are added; `Z` stays the altitude. The outliers are kept, in class 18. The points without DTM value are removed.
+- `io.output_dir` : The folder where the preprocessed clouds are written: one COPC file `<tile>.copc.laz` per tile, with the name of the input tile, input of step 2. The dimensions `h_agl` (height above ground), `X_sensor`, `Y_sensor` and `Z_sensor` are added; `Z` stays the altitude. The outliers are kept, in class 18. The points without DTM value are removed. The clouds have a standard format: LAS 1.4, scale 0.01, offset 0, projection of `io.spatial_reference` in WKT (global encoding 17); `X_sensor` and `Y_sensor` are in float64, `Z_sensor` and `h_agl` in float32; the colors of the input are kept, and the point format depends on them: 6 without color, 7 with RGB, 8 with RGB and infrared.
 
 Example: [scripts/example_launch_preprocessing.sh](scripts/example_launch_preprocessing.sh).
 
@@ -150,7 +150,7 @@ Computes vertical plant area density (PAD) profiles : 9 rasters (.GeoTiff).
 ```
 
 #### **Inputs**: 
-- `io.input_dir` : The folder which contains LAS/LAZ tiles (.copc.laz), output of step 1; or only file, it must also use the parameter `io.input_filename`.
+- `io.input_dir` : The folder which contains the tiles, output of step 1. Only its `.copc.laz` files are read, the other files are ignored. To process only one file (LAS/LAZ), also use the parameter `io.input_filename`.
 
 #### **Parameters**: 
 - The `pad_profile` section of the config gives : 
@@ -306,21 +306,21 @@ Compares the IGN data with those of an INRAE run, tile by tile, for each step of
 
 Compares the preprocessed clouds (step 1) of the IGN with those of an INRAE run, point by point.
 
-- **Input**: the `.laz` files of `<IGN dir>/<compare.clouds.ign_folder>` (`tiles_preprocessing/`, the output directory of step 1) (the `.copc.laz` copies are ignored), or only `io.input_filename` if it is set, and the `*_preproc.laz` files of `<INRAE run dir>/<compare.clouds.inrae_folder>` (`preproc/`). A null folder means the directory itself. The headers of the IGN and INRAE clouds are read first, once, to find the INRAE tiles that cover each IGN tile: only those that cover at least `compare.clouds.min_inrae_share` of it (20 %) are read, usually 4, then cropped to the IGN tile; the thin strips of the tile in the other INRAE tiles are not compared.
+- **Input**: the `.copc.laz` files of `<IGN dir>/<compare.clouds.ign_folder>` (`tiles_preprocessing/`, the output directory of step 1) (the other `.laz` files are ignored), or only `io.input_filename` if it is set, and the `*_preproc.laz` files of `<INRAE run dir>/<compare.clouds.inrae_folder>` (`preproc/`). A null folder means the directory itself. The headers of the IGN and INRAE clouds are read first, once, to find the INRAE tiles that cover each IGN tile: only those that cover at least `compare.clouds.min_inrae_share` of it (20 %) are read, usually 4, then cropped to the IGN tile; the thin strips of the tile in the other INRAE tiles are not compared.
 - **Output**: for each tile, `<output dir>/<tile>/rapport_nuages_<tile>.md` (in French) and its figure: number of paired points, statistics and histograms of the differences IGN − INRAE (sensor position, normalized height), number of points per class. A tile without INRAE data is skipped with a warning.
 
 #### Step 2: PAD profiles of 1 m (`pad`)
 
 Compares the `pad_profile_1m` rasters of the IGN with the `pad_1m` rasters of an INRAE run, band by band.
 
-- **Input**: the `*_pad_profile_1m.tif` files of `<IGN dir>/<compare.pad.ign_folder>`, or of `<IGN dir>` itself if `ign_folder` is null (default), or only `<stem of io.input_filename>_pad_profile_1m.tif` if `io.input_filename` is set, and the `*_pad_1m.tif` rasters (tiles of 500 m) of `<INRAE run dir>/<compare.pad.inrae_folder>` (`pad_1m/`; the run dir itself if null). As for the clouds, the extents of the INRAE rasters are read once, from their headers, to find those that cover at least `compare.pad.min_inrae_share` of each IGN tile (20 %); the extent of an IGN tile comes from the `_XXXX_YYYY_` of its file name. Only the window of the tile in each kept INRAE raster is read, and only its `PAD_1_*` bands. IGN and INRAE must be on the same grid (same pixel size, origins shifted by whole pixels): there is no resampling.
+- **Input**: the `*_pad_profile_1m.tif` files of `<IGN dir>/<compare.pad.ign_folder>`, or of `<IGN dir>` itself if `ign_folder` is null (default), or only `<io.input_filename without .copc.laz or .laz>_pad_profile_1m.tif` if `io.input_filename` is set, and the `*_pad_1m.tif` rasters (tiles of 500 m) of `<INRAE run dir>/<compare.pad.inrae_folder>` (`pad_1m/`; the run dir itself if null). As for the clouds, the extents of the INRAE rasters are read once, from their headers, to find those that cover at least `compare.pad.min_inrae_share` of each IGN tile (20 %); the extent of an IGN tile comes from the `_XXXX_YYYY_` of its file name. Only the window of the tile in each kept INRAE raster is read, and only its `PAD_1_*` bands. IGN and INRAE must be on the same grid (same pixel size, origins shifted by whole pixels): there is no resampling.
 - **Output**: for each tile, `<output dir>/<tile>/rapport_pad_<tile>.md` (in French) and its figure `nuages_pad_<tile>.png`: per band, n, means, minima, maxima, bias, relative bias, MAE, RMSE, slope, intercept and R² of the fitted line INRAE = slope × IGN + intercept, and a density plot per band with compared pixels. A tile without INRAE raster is skipped with a warning.
 
 #### Step 3: fuel metrics (`fuel_metrics`)
 
 Compares the `fuel_metrics` rasters of the IGN with those of an INRAE run, band by band, with the method of step 2 (pairing, grid, compared pixels, statistics, density plots).
 
-- **Input**: the `*_fuel_metrics.tif` files of `<IGN dir>/<compare.fuel_metrics.ign_folder>` (`<IGN dir>` itself by default), or only `<stem of io.input_filename>_fuel_metrics.tif` if `io.input_filename` is set, and the `*_fuel_metrics.tif` rasters (INRAE tiles) of `<INRAE run dir>/<compare.fuel_metrics.inrae_folder>` (`fuel_metrics/`), not the `fuel_metrics.tif` mosaic. Every band is compared (45 with the default config).
+- **Input**: the `*_fuel_metrics.tif` files of `<IGN dir>/<compare.fuel_metrics.ign_folder>` (`<IGN dir>` itself by default), or only `<io.input_filename without .copc.laz or .laz>_fuel_metrics.tif` if `io.input_filename` is set, and the `*_fuel_metrics.tif` rasters (INRAE tiles) of `<INRAE run dir>/<compare.fuel_metrics.inrae_folder>` (`fuel_metrics/`), not the `fuel_metrics.tif` mosaic. Every band is compared (45 with the default config).
 - **Output**: for each tile, `<output dir>/<tile>/rapport_metriques_<tile>.md` (in French) and its figure `nuages_metriques_<tile>.png`, as for step 2. The bands empty on a side are listed.
 
 Example: [scripts/example_launch_compare.sh](scripts/example_launch_compare.sh).

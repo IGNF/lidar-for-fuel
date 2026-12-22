@@ -1,5 +1,9 @@
 # not yet released
 - BREAKING: the dimension "h_abg" (height above ground) of the preprocessed clouds (step 1) is renamed "h_agl", in the code, the config and the test data; the clouds preprocessed before this change must be preprocessed again (or their dimension renamed) before step 2 and main_compare
+- BREAKING: the preprocessed clouds (step 1) are written in COPC, "<tile>.copc.laz" instead of "<tile>.laz", with standard parameters (LAS 1.4, scale 0.01, offset 0, global encoding 17, projection of "io.spatial_reference"); "Z_sensor" and "h_agl" are in float32, "X_sensor" and "Y_sensor" stay in float64; the other extra dimensions of the input ("dtm_marker", "dsm_marker") are no longer written. All the tiles of a folder must be preprocessed again: step 2 only finds the neighbours with the same extension, so in a folder that mixes ".laz" and ".copc.laz" tiles the buffer is incomplete
+- main_pad_profile: when it runs on a folder, only the "*.copc.laz" files are read, the other files are ignored; "io.input_filename" still accepts any LAS/LAZ file
+- main_compare, clouds comparison (step 1): only the "*.copc.laz" files of the IGN directory are read, the other ".laz" files are ignored
+- The rasters of step 2 are named after the cloud without ".copc.laz" ("X.copc.laz" gives "X_pad_profile_1m.tif"), also in the raster search of main_compare
 - Add fuel metrics computation (step 3):
     - Add function "read FMA" as a single value or from an FMA map; a value or a map value must be in [0.05, 0.5] kg/m²
     - Add function "read PAD heights" from the PAD band names

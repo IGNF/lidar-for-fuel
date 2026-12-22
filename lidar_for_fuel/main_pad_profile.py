@@ -168,7 +168,7 @@ def pad_profile_one_tile(
         dz_low=dz_low,
         srid=srid,
         output_dir=output_dir,
-        tile_stem=Path(input_filename).stem,
+        tile_stem=Path(input_filename).stem.removesuffix(".copc"),
     )
     logger.info("Export 8 rasters for tile : %s", input_filename)
 
@@ -177,7 +177,7 @@ def pad_profile_one_tile(
 def main(config: DictConfig):
     """Compute PAD metrics from the input LAS/LAZ file and save it as several RASTER files.
 
-    It can run either on a single file, or on each file of a folder.
+    It can run either on a single file, or on each `.copc.laz` file of a folder (the other files are ignored).
 
     Args:
         config (DictConfig): hydra configuration (configs/config.yaml by default).
@@ -198,7 +198,7 @@ def main(config: DictConfig):
     initial_las_filename = config.io.input_filename
 
     def main_on_one_tile(filename):
-        logging.info(f"\nProcessing tile : {os.path.splitext(filename)[0]}")
+        logging.info(f"\nProcessing tile : {Path(filename).stem.removesuffix('.copc')}")
 
         pad_profile_one_tile(
             input_filename=os.path.join(input_dir, filename),
@@ -233,7 +233,10 @@ def main(config: DictConfig):
     if initial_las_filename:
         main_on_one_tile(initial_las_filename)
     else:
-        for file in os.listdir(input_dir):
+        filenames = sorted(path.name for path in Path(input_dir).glob("*.copc.laz"))
+        if not filenames:
+            logger.warning("No *.copc.laz file in the input directory (%s): nothing to process", input_dir)
+        for file in filenames:
             main_on_one_tile(file)
 
 
