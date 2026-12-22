@@ -6,7 +6,7 @@ import rasterio
 from rasterio.transform import from_bounds
 
 from lidar_for_fuel.preprocessing.normalize_height_by_dtm import (
-    add_h_abg,
+    add_h_agl,
     filter_z_by_height,
 )
 
@@ -64,7 +64,7 @@ def _pixel_centre(col, row, pixel_size, west, north):
     return x, y
 
 
-# ── add_h_abg ───────────────────────────────────────────────────────────────────
+# ── add_h_agl ───────────────────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -78,7 +78,7 @@ def _pixel_centre(col, row, pixel_size, west, north):
     ids=["1m_origin0", "0.5m_origin0", "1m_offset", "0.5m_offset"],
 )
 def test_add_zref_flat_dtm(tmp_path, n_pixels, pixel_size, west, south):
-    """On a flat DTM, h_abg = Z - Z_sol for a point at a known pixel centre.
+    """On a flat DTM, h_agl = Z - Z_sol for a point at a known pixel centre.
 
     Parametrised over two resolutions and two origins (including a realistic
     Lambert-93 offset) to verify that the rasterio transform is correctly
@@ -92,11 +92,11 @@ def test_add_zref_flat_dtm(tmp_path, n_pixels, pixel_size, west, south):
     dtm = _make_dtm(tmp_path / f"dtm_flat_{n_pixels}_{int(west)}.tif", data, bounds)
 
     x, y = _pixel_centre(3, 2, pixel_size, west, north)
-    result = add_h_abg(_make_points([(x, y, _GROUND_Z + 7.0)]), dtm, nodata_value=_NODATA_VALUE)
+    result = add_h_agl(_make_points([(x, y, _GROUND_Z + 7.0)]), dtm, nodata_value=_NODATA_VALUE)
 
     assert isinstance(result, np.ndarray)
-    assert "h_abg" in result.dtype.names
-    np.testing.assert_allclose(result["h_abg"][0], 7.0, atol=1e-3)
+    assert "h_agl" in result.dtype.names
+    np.testing.assert_allclose(result["h_agl"][0], 7.0, atol=1e-3)
 
 
 @pytest.mark.parametrize("n_pixels,pixel_size", [(10, 1.0), (20, 0.5)], ids=["1m", "0.5m"])
@@ -106,9 +106,9 @@ def test_add_zref_non_flat_dtm(tmp_path, n_pixels, pixel_size):
     DTM: column col_slope at 102 m (rest at 100 m), one nodata pixel at (row=2, col=2).
 
     Points tested:
-    - p1: midpoint between col_slope-1 (100 m) and col_slope (102 m) -> h_abg = 111 - 101 = 10.0
-    - p2: centre of the nodata pixel -> h_abg = nodata_value
-    - p3: outside DTM extent -> h_abg = nodata_value
+    - p1: midpoint between col_slope-1 (100 m) and col_slope (102 m) -> h_agl = 111 - 101 = 10.0
+    - p2: centre of the nodata pixel -> h_agl = nodata_value
+    - p3: outside DTM extent -> h_agl = nodata_value
     """
     west, south, north = 0.0, 0.0, n_pixels * pixel_size
     bounds = (west, south, n_pixels * pixel_size, north)
@@ -126,31 +126,31 @@ def test_add_zref_non_flat_dtm(tmp_path, n_pixels, pixel_size):
     _, y_interp = _pixel_centre(0, row_interp, pixel_size, west, north)
     x_nodata, y_nodata = _pixel_centre(2, 2, pixel_size, west, north)
 
-    result = add_h_abg(
+    result = add_h_agl(
         _make_points([(x_mid, y_interp, 111.0), (x_nodata, y_nodata, 110.0), (999.0, 999.0, 110.0)]),
         dtm,
         nodata_value=_NODATA_VALUE,
     )
 
-    np.testing.assert_allclose(result["h_abg"][0], 10.0, atol=1e-3)  # bilinear interpolation
-    assert result["h_abg"][1] == _NODATA_VALUE  # nodata
-    assert result["h_abg"][2] == _NODATA_VALUE  # outside extent
+    np.testing.assert_allclose(result["h_agl"][0], 10.0, atol=1e-3)  # bilinear interpolation
+    assert result["h_agl"][1] == _NODATA_VALUE  # nodata
+    assert result["h_agl"][2] == _NODATA_VALUE  # outside extent
 
 
 # ── filter_z_by_height ─────────────────────────────────────────────────────────
 
 
-def _make_points_with_h_abg(h_abg_values: list) -> np.ndarray:
-    """Build a structured array with a h_abg field directly."""
-    dtype = np.dtype(_LAS_DTYPE.descr + [("h_abg", np.float64)])
-    pts = np.zeros(len(h_abg_values), dtype=dtype)
-    for i, z in enumerate(h_abg_values):
-        pts[i]["h_abg"] = z
+def _make_points_with_h_agl(h_agl_values: list) -> np.ndarray:
+    """Build a structured array with a h_agl field directly."""
+    dtype = np.dtype(_LAS_DTYPE.descr + [("h_agl", np.float64)])
+    pts = np.zeros(len(h_agl_values), dtype=dtype)
+    for i, z in enumerate(h_agl_values):
+        pts[i]["h_agl"] = z
     return pts
 
 
 @pytest.mark.parametrize(
-    "h_abg_values,min_h,max_h,expected",
+    "h_agl_values,min_h,max_h,expected",
     [
         ([5.0, 85.0, 50.0], -3, 80, [5.0, 50.0]),  # default bounds: high point removed
         ([-5.0, 5.0], -3, 80, [5.0]),  # default bounds: low point removed
@@ -158,8 +158,8 @@ def _make_points_with_h_abg(h_abg_values: list) -> np.ndarray:
     ],
     ids=["removes_high", "removes_low", "custom_bounds"],
 )
-def test_filter_z_by_height(h_abg_values, min_h, max_h, expected):
+def test_filter_z_by_height(h_agl_values, min_h, max_h, expected):
     """Points outside [min_height_filter, height_filter] are removed."""
-    result = filter_z_by_height(_make_points_with_h_abg(h_abg_values), min_height_filter=min_h, height_filter=max_h)
+    result = filter_z_by_height(_make_points_with_h_agl(h_agl_values), min_height_filter=min_h, height_filter=max_h)
     assert len(result) == len(expected)
-    np.testing.assert_allclose(sorted(result["h_abg"]), sorted(expected), atol=1e-3)
+    np.testing.assert_allclose(sorted(result["h_agl"]), sorted(expected), atol=1e-3)

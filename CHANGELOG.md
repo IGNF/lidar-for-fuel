@@ -1,4 +1,5 @@
 # not yet released
+- BREAKING: the dimension "h_abg" (height above ground) of the preprocessed clouds (step 1) is renamed "h_agl", in the code, the config and the test data; the clouds preprocessed before this change must be preprocessed again (or their dimension renamed) before step 2 and main_compare
 - Add fuel metrics computation (step 3):
     - Add function "read FMA" as a single value or from an FMA map; a value or a map value must be in [0.05, 0.5] kg/m²
     - Add function "read PAD heights" from the PAD band names

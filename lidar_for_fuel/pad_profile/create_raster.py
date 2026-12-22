@@ -136,7 +136,7 @@ def build_pad_aggregation(
             gpstime=group["GpsTime"].to_numpy(dtype=np.float64),
             x=group["X"].to_numpy(dtype=np.float64),
             y=group["Y"].to_numpy(dtype=np.float64),
-            h_abg=group["h_abg"].to_numpy(dtype=np.float64),
+            h_agl=group["h_agl"].to_numpy(dtype=np.float64),
             z=group["Z"].to_numpy(dtype=np.float64),
             return_number=group["ReturnNumber"].to_numpy(dtype=np.float64),
             classification=group["Classification"].to_numpy(dtype=np.float64),

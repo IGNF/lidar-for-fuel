@@ -79,7 +79,7 @@ def download_dtm(
     # The LiDAR HD DTM has its pixel centres on multiples of `resolution`: snap the bbox
     # onto native pixel edges (± resolution / 2) so that the WMS returns native values
     # without resampling, and pixel centres cover the whole tile (no point left outside
-    # the interpolation grid in add_h_abg).
+    # the interpolation grid in add_h_agl).
     half = resolution / 2
     minx = np.floor(minx / resolution) * resolution - half
     miny = np.floor(miny / resolution) * resolution - half

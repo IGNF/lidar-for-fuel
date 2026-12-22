@@ -6,7 +6,7 @@ import numpy as np
 
 
 def compute_cover(
-    h_abg: np.ndarray,
+    h_agl: np.ndarray,
     veg_gnd: np.ndarray,
     return_number: np.ndarray,
     cover_type: str,
@@ -16,7 +16,7 @@ def compute_cover(
     """Compute the canopy cover fraction above `height_cover`, 2m, 4m and 6m.
 
     Args:
-        h_abg (np.ndarray): Normalized height above ground (R's `Z`).
+        h_agl (np.ndarray): Normalized height above ground (R's `Z`).
         veg_gnd (np.ndarray): Boolean mask, True for vegetation/ground points.
         return_number (np.ndarray): Return number within the pulse.
         cover_type (str): Either "first" (cover estimated from first returns
@@ -35,7 +35,7 @@ def compute_cover(
     Raises:
         ValueError: If `cover_type` is neither "first" nor "all".
     """
-    h_abg_veg_gnd = h_abg[veg_gnd]
+    h_agl_veg_gnd = h_agl[veg_gnd]
 
     if cover_type == "first":
         # Cover among first returns only: numerator restricted to veg/ground
@@ -44,23 +44,23 @@ def compute_cover(
         fr_veg_gnd = first_returns[veg_gnd]
         n_denom = np.sum(first_returns)
         if use_cover:
-            cover_h_pad = float(np.sum(fr_veg_gnd[h_abg_veg_gnd > height_cover]) / n_denom)
+            cover_h_pad = float(np.sum(fr_veg_gnd[h_agl_veg_gnd > height_cover]) / n_denom)
         else:
             cover_h_pad = np.nan
-        cover_2 = float(np.sum(fr_veg_gnd[h_abg_veg_gnd > 2]) / n_denom)
-        cover_4 = float(np.sum(fr_veg_gnd[h_abg_veg_gnd > 4]) / n_denom)
-        cover_6 = float(np.sum(fr_veg_gnd[h_abg_veg_gnd > 6]) / n_denom)
+        cover_2 = float(np.sum(fr_veg_gnd[h_agl_veg_gnd > 2]) / n_denom)
+        cover_4 = float(np.sum(fr_veg_gnd[h_agl_veg_gnd > 4]) / n_denom)
+        cover_6 = float(np.sum(fr_veg_gnd[h_agl_veg_gnd > 6]) / n_denom)
     elif cover_type == "all":
         # Cover among all returns: numerator = veg/ground points above threshold,
         # denominator = all points (post date-filter), not just veg/ground.
-        n_denom = len(h_abg)
+        n_denom = len(h_agl)
         if use_cover:
-            cover_h_pad = float(np.sum(h_abg_veg_gnd > height_cover) / n_denom)
+            cover_h_pad = float(np.sum(h_agl_veg_gnd > height_cover) / n_denom)
         else:
             cover_h_pad = np.nan
-        cover_2 = float(np.sum(h_abg_veg_gnd > 2) / n_denom)
-        cover_4 = float(np.sum(h_abg_veg_gnd > 4) / n_denom)
-        cover_6 = float(np.sum(h_abg_veg_gnd > 6) / n_denom)
+        cover_2 = float(np.sum(h_agl_veg_gnd > 2) / n_denom)
+        cover_4 = float(np.sum(h_agl_veg_gnd > 4) / n_denom)
+        cover_6 = float(np.sum(h_agl_veg_gnd > 6) / n_denom)
     else:
         raise ValueError("cover_type must be 'all' or 'first'")
 

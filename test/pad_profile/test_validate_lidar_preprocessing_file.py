@@ -1,5 +1,5 @@
 """ Tests for pad_profile/validate_lidar_preprocessing_file
-— validates extra dims h_abg, X_sensor, Y_sensor, Z_sensor. """
+— validates extra dims h_agl, X_sensor, Y_sensor, Z_sensor. """
 
 import os
 import shutil
@@ -67,7 +67,7 @@ def test_check_lidar_file_missing_all_extra_dims():
 def test_check_lidar_file_missing_some_extra_dims():
     """A file with only a subset of the required extra dims must raise ValueError."""
     partial = TMP_PATH / "partial_extra_dims.laz"
-    _write_las_with_extra_dims(partial, ["h_abg", "X_sensor"])  # Y_sensor and Z_sensor missing
+    _write_las_with_extra_dims(partial, ["h_agl", "X_sensor"])  # Y_sensor and Z_sensor missing
     with pytest.raises(ValueError, match="Missing required extra dimensions") as exc_info:
         check_lidar_file(str(partial))
     error_message = str(exc_info.value)

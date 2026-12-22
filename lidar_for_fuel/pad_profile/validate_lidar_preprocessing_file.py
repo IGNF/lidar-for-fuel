@@ -2,7 +2,7 @@
 LiDAR file validation utility for the PAD PROFILE pipeline.
 
 Extends the base LAS/LAZ validation with a check that the four extra dimensions
-required for the PAD PROFILE processing (h_abg, X_sensor, Y_sensor, Z_sensor)
+required for the PAD PROFILE processing (h_agl, X_sensor, Y_sensor, Z_sensor)
 are present in the file. Only the file header is read so that large tiles are
 never loaded into memory during validation.
 """
@@ -13,7 +13,7 @@ import laspy
 
 logger = logging.getLogger(__name__)
 
-REQUIRED_EXTRA_DIMS = {"h_abg", "X_sensor", "Y_sensor", "Z_sensor"}
+REQUIRED_EXTRA_DIMS = {"h_agl", "X_sensor", "Y_sensor", "Z_sensor"}
 
 
 def check_lidar_file(input_file: str) -> None:
@@ -21,7 +21,7 @@ def check_lidar_file(input_file: str) -> None:
 
     In addition to the base checks (path, extension, existence), this function
     verifies that the file contains the four extra dimensions needed by the PAD
-    PROFILE processing (h_abg, X_sensor, Y_sensor, Z_sensor).
+    PROFILE processing (h_agl, X_sensor, Y_sensor, Z_sensor).
 
     Only the file header is read (via laspy) so that large tiles are never
     loaded into memory.
@@ -32,7 +32,7 @@ def check_lidar_file(input_file: str) -> None:
     Raises:
         ValueError: If the input path is not a non-empty string, if the file
             extension is not `.las` or `.laz`, or if one or more required extra
-            dimensions (h_abg, X_sensor, Y_sensor, Z_sensor) are missing.
+            dimensions (h_agl, X_sensor, Y_sensor, Z_sensor) are missing.
         FileNotFoundError: If the input file does not exist at the given path.
     """
     if not isinstance(input_file, str) or not input_file.strip():

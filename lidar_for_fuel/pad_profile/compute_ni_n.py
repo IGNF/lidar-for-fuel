@@ -22,7 +22,7 @@ def _bin_counts(values: np.ndarray, breaks: np.ndarray) -> np.ndarray:
 
 
 def compute_ni_n(
-    h_abg: np.ndarray,
+    h_agl: np.ndarray,
     veg_gnd: np.ndarray,
     z0: float,
     dz: float,
@@ -32,12 +32,12 @@ def compute_ni_n(
     """Count vegetation/ground hits (Ni) and entering rays (N) per vertical stratum.
 
     Args:
-        h_abg (np.ndarray): Normalized height above ground (R's `Z`).
+        h_agl (np.ndarray): Normalized height above ground (R's `Z`).
         veg_gnd (np.ndarray): Boolean mask, True for vegetation/ground points.
         z0 (float): Bottom height of the first stratum (m). Default 0.
         dz (float): Stratum thickness (m). Default 1.
         nlayers (int | None): Number of strata above z0. If None, derived from
-            `max(h_abg)`. Default 60.
+            `max(h_agl)`. Default 60.
         ground_margin (float): Margin above `z0` excluded from the first stratum
             (m). Default 0.1.
 
@@ -52,9 +52,9 @@ def compute_ni_n(
                 had to pass through every stratum above it on the way down.
             min_layer: lower height bound of each stratum (m), pre-ground-margin-shift.
     """
-    breaks, min_layer = build_vertical_strata(z0=z0, dz=dz, nlayers=nlayers, ground_margin=ground_margin, h_abg=h_abg)
+    breaks, min_layer = build_vertical_strata(z0=z0, dz=dz, nlayers=nlayers, ground_margin=ground_margin, h_agl=h_agl)
 
-    ni_full = _bin_counts(h_abg[veg_gnd], breaks)
-    n_full = np.cumsum(_bin_counts(h_abg, breaks))
+    ni_full = _bin_counts(h_agl[veg_gnd], breaks)
+    n_full = np.cumsum(_bin_counts(h_agl, breaks))
 
     return ni_full[1:], n_full[1:], min_layer[1:]

@@ -28,7 +28,7 @@ def _format_num(value: float) -> str:
 
 
 def _compute_pad_profile_for_resolution(
-    h_abg: np.ndarray,
+    h_agl: np.ndarray,
     veg_gnd: np.ndarray,
     z0: float,
     dz: float,
@@ -50,7 +50,7 @@ def _compute_pad_profile_for_resolution(
     """
     # Step 1 : Create a sequence to make strata
     # Then, get number of returns intercepted and "pulses" entering in each strata
-    Ni, N, min_layer = compute_ni_n(h_abg, veg_gnd, z0, dz, nlayers, ground_margin)
+    Ni, N, min_layer = compute_ni_n(h_agl, veg_gnd, z0, dz, nlayers, ground_margin)
 
     # Step 2: Compute the fractions of incoming rays intercepted for each "NRD" stratum.
     NRD = compute_nrd(Ni, N)
@@ -64,7 +64,7 @@ def _compute_pad_profile_for_resolution(
         Gf=Gf,
         min_layer=min_layer,
         cos_theta=cos_theta,
-        h_abg=h_abg,
+        h_agl=h_agl,
         veg_gnd=veg_gnd,
         height_cover=height_cover,
         cover_h_pad=cover_h_pad,
@@ -90,7 +90,7 @@ def pad_metrics_core(
     gpstime: np.ndarray,
     x: np.ndarray,
     y: np.ndarray,
-    h_abg: np.ndarray,
+    h_agl: np.ndarray,
     z: np.ndarray,
     return_number: np.ndarray,
     classification: np.ndarray,
@@ -121,7 +121,7 @@ def pad_metrics_core(
         gpstime (np.ndarray): GPS time in seconds.
         x (np.ndarray): Point easting.
         y (np.ndarray): Point northing.
-        h_abg (np.ndarray): Normalized height above ground (R's `Z`).
+        h_agl (np.ndarray): Normalized height above ground (R's `Z`).
         z (np.ndarray): Raw, unnormalized elevation (R's `Zref`).
         return_number (np.ndarray): Return number within the pulse.
         classification (np.ndarray): LAS classification code.
@@ -142,11 +142,11 @@ def pad_metrics_core(
         z0 (float): Bottom height of the first stratum (m). Default 0.
         dz (float): Stratum thickness of the main PAD profile (m). Default 1.
         nlayers (int | None): Number of strata above z0 for the main PAD
-            profile. If None, derived from `max(h_abg)`. Default 60.
+            profile. If None, derived from `max(h_agl)`. Default 60.
         dz_low (float): Stratum thickness of the low-strata PAD band (m).
             Default 0.5.
         nlayers_low (int | None): Number of strata above z0 for the
-            low-strata PAD band. If None, derived from `max(h_abg)`. Default 4.
+            low-strata PAD band. If None, derived from `max(h_agl)`. Default 4.
         ground_margin (float): Margin above `z0` excluded from the first stratum
             (m). Default 0.1.
         cover_type (str): Either "first" (cover estimated from first returns
@@ -172,7 +172,7 @@ def pad_metrics_core(
     gpstime = gpstime[valid]
     x = x[valid]
     y = y[valid]
-    h_abg = h_abg[valid]
+    h_agl = h_agl[valid]
     z = z[valid]
     return_number = return_number[valid]
     classification = classification[valid]
@@ -182,7 +182,7 @@ def pad_metrics_core(
 
     # # Step 2:
     # Check that there is a minimum number of points
-    if len(h_abg) < limit_N_points:
+    if len(h_agl) < limit_N_points:
         logger.warning("NULL return: the number of points < limit_N_points. Check the point cloud.")
         return None
 
@@ -214,7 +214,7 @@ def pad_metrics_core(
     # # Step 5:
     # Compute the canopy cover fraction above height_cover, 2m, 4m and 6m.
     cover_h_pad, cover_2, cover_4, cover_6 = compute_cover(
-        h_abg=h_abg,
+        h_agl=h_agl,
         veg_gnd=veg_ground_points,
         return_number=return_number,
         cover_type=cover_type,
@@ -236,7 +236,7 @@ def pad_metrics_core(
     # PAD_0.5_* channels are needed (output-list sections 4/5 only cover the
     # 1 m profile below), so N/Ni are discarded here.
     pad_low, _, _ = _compute_pad_profile_for_resolution(
-        h_abg=h_abg,
+        h_agl=h_agl,
         veg_gnd=veg_ground_points,
         z0=z0,
         dz=dz_low,  # strata grid for THIS resolution only
@@ -253,7 +253,7 @@ def pad_metrics_core(
     # Main profile (dz/nlayers, e.g. 1 m x 60 = 0-60 m): also returns the
     # N_1_*/Ni_1_* stratum counts alongside PAD_1_*.
     pad_main, n_main, ni_main = _compute_pad_profile_for_resolution(
-        h_abg=h_abg,
+        h_agl=h_agl,
         veg_gnd=veg_ground_points,
         z0=z0,
         dz=dz,  # strata grid for THIS resolution only

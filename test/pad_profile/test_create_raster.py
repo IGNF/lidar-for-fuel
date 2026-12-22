@@ -1,5 +1,5 @@
-from pathlib import Path
 import re
+from pathlib import Path
 
 import laspy
 import numpy as np
@@ -45,7 +45,7 @@ def _pixel_points_df(n: int) -> pd.DataFrame:
             "GpsTime": np.full(n, 100.0),
             "X": np.full(n, _GLOBAL_ORIGIN_X + 1.0),
             "Y": np.full(n, _GLOBAL_ORIGIN_Y - 1.0),
-            "h_abg": np.linspace(0.5, 3.0, n),
+            "h_agl": np.linspace(0.5, 3.0, n),
             "Z": np.full(n, 200.0),
             "ReturnNumber": np.full(n, 1.0),
             "Classification": np.full(n, 4.0),
@@ -68,7 +68,7 @@ def test_build_pad_aggregation_delegates_to_pad_metrics_core():
         gpstime=group["GpsTime"].to_numpy(dtype=np.float64),
         x=group["X"].to_numpy(dtype=np.float64),
         y=group["Y"].to_numpy(dtype=np.float64),
-        h_abg=group["h_abg"].to_numpy(dtype=np.float64),
+        h_agl=group["h_agl"].to_numpy(dtype=np.float64),
         z=group["Z"].to_numpy(dtype=np.float64),
         return_number=group["ReturnNumber"].to_numpy(dtype=np.float64),
         classification=group["Classification"].to_numpy(dtype=np.float64),

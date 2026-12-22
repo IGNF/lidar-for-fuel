@@ -1,5 +1,5 @@
 """
-Compute the vertical height above ground (h_abg = Z - Z_sol) for each LiDAR point
+Compute the vertical height above ground (h_agl = Z - Z_sol) for each LiDAR point
 using a pre-computed DTM raster (GeoTIFF).
 
 Interpolation strategy:
@@ -8,7 +8,7 @@ Interpolation strategy:
       rasterio transform); LiDAR points are queried directly in that same space,
       without converting to pixel row/col indices.
     - NoData fallback: points on NoData pixels or outside the DTM extent
-      receive h_abg = nodata_value (default: -9999).
+      receive h_agl = nodata_value (default: -9999).
 """
 import logging
 
@@ -31,46 +31,46 @@ def filter_z_by_height(
     Args:
         points (np.ndarray): Structured array of LiDAR points with fields X, Y, Z.
         min_height_filter (float): Minimum height (in metres) to remove noise points below the ground.
-                                    Points with h_abg > height_filter are removed. Default: -3.
+                                    Points with h_agl > height_filter are removed. Default: -3.
         height_filter (float): Height limit (in metres) to remove noise points above
-            the canopy. Points with h_abg > height_filter are removed. Default: 80.
+            the canopy. Points with h_agl > height_filter are removed. Default: 80.
 
     Returns:
-        np.ndarray: Filtered structured array with h_abg (float64) and filtered added as an
+        np.ndarray: Filtered structured array with h_agl (float64) and filtered added as an
             extra field.
     """
     # Remove points too low (<-3) or too high (>height_filter m)
-    mask = (points["h_abg"] >= min_height_filter) & (points["h_abg"] <= height_filter)
+    mask = (points["h_agl"] >= min_height_filter) & (points["h_agl"] <= height_filter)
     n_removed = int((~mask).sum())
     if n_removed:
-        logger.debug("%d points removed by h_abg filter [%s, %s]", n_removed, min_height_filter, height_filter)
+        logger.debug("%d points removed by h_agl filter [%s, %s]", n_removed, min_height_filter, height_filter)
     points = points[mask]
 
     return points
 
 
-def add_h_abg(
+def add_h_agl(
     points: np.ndarray,
     dtm_path: str,
     nodata_value: float = -9999,
 ) -> np.ndarray:
     """
-    Add h_abg = Z - Z_sol to each LiDAR point using bilinear interpolation on a DTM.
+    Add h_agl = Z - Z_sol to each LiDAR point using bilinear interpolation on a DTM.
 
     Ground elevation Z_sol is sampled from the DTM raster at each point's (X, Y)
     position using bilinear interpolation (map_coordinates, order=1). Points that
-    fall on NoData pixels or outside the DTM extent receive h_abg = nodata_value.
+    fall on NoData pixels or outside the DTM extent receive h_agl = nodata_value.
 
 
     Args:
         points (np.ndarray): Structured array of LiDAR points with fields X, Y, Z.
         dtm_path (str): Path to the DTM GeoTIFF (single band, elevation in metres,
             resolution 0.5 m, EPSG:2154).
-        nodata_value (float): Value assigned to h_abg for points on NoData DTM pixels
+        nodata_value (float): Value assigned to h_agl for points on NoData DTM pixels
             or outside the DTM extent. Default: -9999 (from config dtm.nodata_value).
 
     Returns:
-        np.ndarray: Filtered structured array with h_abg (float64) added as an
+        np.ndarray: Filtered structured array with h_agl (float64) added as an
             extra field.
     """
     # Load DTM raster and build coordinate arrays for pixel centres
@@ -101,20 +101,20 @@ def add_h_abg(
     z_ground = interp(np.column_stack([points["Y"], points["X"]]))
 
     # Compute vertical height above ground
-    h_abg = (points["Z"] - z_ground).astype(np.float64)
+    h_agl = (points["Z"] - z_ground).astype(np.float64)
 
     # Assign nodata_value to points on NoData DTM pixels or outside DTM extent
-    nan_mask = np.isnan(h_abg)
+    nan_mask = np.isnan(h_agl)
     if np.any(nan_mask):
         logger.debug(
-            "%d points on nodata or outside DTM extent — h_abg set to %s",
+            "%d points on nodata or outside DTM extent — h_agl set to %s",
             int(nan_mask.sum()),
             nodata_value,
         )
-        h_abg[nan_mask] = nodata_value
-    logger.debug("h_abg — min: %.2f m, max: %.2f m, mean: %.2f m", h_abg.min(), h_abg.max(), h_abg.mean())
+        h_agl[nan_mask] = nodata_value
+    logger.debug("h_agl — min: %.2f m, max: %.2f m, mean: %.2f m", h_agl.min(), h_agl.max(), h_agl.mean())
 
-    # Append h_abg as extra dimension
-    points_with_h_abg = rfn.append_fields(points, "h_abg", h_abg, dtypes=np.float64, usemask=False)
+    # Append h_agl as extra dimension
+    points_with_h_agl = rfn.append_fields(points, "h_agl", h_agl, dtypes=np.float64, usemask=False)
 
-    return points_with_h_abg
+    return points_with_h_agl

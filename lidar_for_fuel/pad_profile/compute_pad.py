@@ -21,7 +21,7 @@ def compute_pad(
     Gf: np.ndarray,
     min_layer: np.ndarray,
     cos_theta: float,
-    h_abg: np.ndarray,
+    h_agl: np.ndarray,
     veg_gnd: np.ndarray,
     height_cover: float,
     cover_h_pad: float,
@@ -38,7 +38,7 @@ def compute_pad(
         Gf (np.ndarray): Gap Fraction per stratum, `Gf = 1 - NRD`.
         min_layer (np.ndarray): lower height bound of each stratum (m).
         cos_theta (float): scan angle factor.
-        h_abg (np.ndarray): Normalized height above ground of every point (R's `Z`),
+        h_agl (np.ndarray): Normalized height above ground of every point (R's `Z`),
             used only for the `height_cover >= max(Z)` warning.
         veg_gnd (np.ndarray): Boolean mask, True for vegetation/ground points.
         height_cover (float): Height threshold (m) used for `cover_h_pad`.
@@ -53,7 +53,7 @@ def compute_pad(
     Returns:
         np.ndarray: PAD per stratum.
     """
-    h_abg_veg_gnd = h_abg[veg_gnd]
+    h_agl_veg_gnd = h_agl[veg_gnd]
 
     if use_cover:
         if cover_h_pad == 0 or np.any(NRD[min_layer >= height_cover] == cover_h_pad):
@@ -71,8 +71,8 @@ def compute_pad(
         PAD[min_layer == 0] = PAD[min_layer == 0] * dz / (dz - ground_margin)
 
     # Set PAD to 0 for upper strata with no vegetation/ground points.
-    max_h_abg_veg_gnd = _max_or_neg_inf(h_abg_veg_gnd)
-    min_empty = -np.inf if math.isinf(max_h_abg_veg_gnd) else math.ceil(max_h_abg_veg_gnd / dz) * dz
+    max_h_agl_veg_gnd = _max_or_neg_inf(h_agl_veg_gnd)
+    min_empty = -np.inf if math.isinf(max_h_agl_veg_gnd) else math.ceil(max_h_agl_veg_gnd / dz) * dz
     PAD[min_layer >= min_empty] = 0.0
 
     return PAD
