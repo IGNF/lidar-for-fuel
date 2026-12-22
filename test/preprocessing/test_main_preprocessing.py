@@ -59,7 +59,8 @@ def _assert_standard_format(path: Path, epsg: int = 2154, input_dims=("dtm_marke
     with laspy.open(path) as reader:
         types = {dim.name: dim.dtype for dim in reader.header.point_format.extra_dimensions}
     added = {"X_sensor": np.float64, "Y_sensor": np.float64, "Z_sensor": np.float32, "h_agl": np.float32}
-    assert types == added | {name: np.float64 for name in input_dims}
+    kept = {"dtm_marker": np.uint8, "dsm_marker": np.uint8, "Time": np.float64}
+    assert types == added | {name: kept[name] for name in input_dims}
 
 
 def test_pipeline_with_trajectory(tmp_path):
@@ -196,11 +197,17 @@ def test_pipeline_keeps_the_colors(tmp_path):
 @pytest.mark.parametrize("input_dims", [("dtm_marker", "dsm_marker", "Time"), ()])
 def test_pipeline_keeps_the_input_extra_dimensions(tmp_path, input_dims):
     """dtm_marker, dsm_marker and Time keep their values; those missing from the input are not created."""
+
+    def expected(las) -> dict:
+        """Values linked to the point, as the COPC points are reordered: markers of 0 and 1, Time."""
+        first = np.asarray(las.return_number) == 1
+        return {"dtm_marker": first, "dsm_marker": ~first, "Time": np.asarray(las.gps_time) + 0.5}
+
     las = laspy.read(_TILE_WITH_TRAJ)
     las.remove_extra_dims(["dtm_marker", "dsm_marker"])
     las.add_extra_dims([laspy.ExtraBytesParams(name, np.float64) for name in input_dims])
-    for factor, name in enumerate(input_dims, start=1):
-        las[name] = factor * np.asarray(las.gps_time)  # linked to the point: the COPC points are reordered
+    for name in input_dims:
+        las[name] = expected(las)[name]
     tile = tmp_path / "tile.laz"
     las.write(tile)
     output = tmp_path / "out.copc.laz"
@@ -214,8 +221,9 @@ def test_pipeline_keeps_the_input_extra_dimensions(tmp_path, input_dims):
 
     _assert_standard_format(output, input_dims=input_dims)
     result = laspy.read(output)
-    for factor, name in enumerate(input_dims, start=1):
-        np.testing.assert_array_equal(result[name], factor * np.asarray(result.gps_time))
+    for name in input_dims:
+        assert len(np.unique(result[name])) > 1
+        np.testing.assert_array_equal(result[name], expected(result)[name])
 
 
 def test_pipeline_writes_the_srid(tmp_path):

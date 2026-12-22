@@ -43,9 +43,10 @@ STANDARD_PARAMETERS = dict(
     offset_z=0,
 )
 
-# Extra dimensions of the input clouds, written in the output (float64) when the input has them: name in PDAL -> name
-# in the file. PDAL reads a dimension named "Time" as its own "OffsetTime".
-INPUT_EXTRA_DIMS = {"dtm_marker": "dtm_marker", "dsm_marker": "dsm_marker", "OffsetTime": "Time"}
+# Extra dimensions of the input clouds, written in the output when the input has them: name in PDAL -> name and type in
+# the file. The markers are 0 or 1 (LAS has no boolean type). PDAL reads a dimension named "Time" as its own
+# "OffsetTime".
+INPUT_EXTRA_DIMS = {"dtm_marker": "dtm_marker=uint8", "dsm_marker": "dsm_marker=uint8", "OffsetTime": "Time=double"}
 
 
 @check_pdal_can_open_file_with_retry_decorator(delay=10, filepath="output_path")
@@ -115,7 +116,7 @@ def preprocess_one_tile(
     pipeline_out = pdal.Pipeline(arrays=[points])
     pipeline_out = detect_outliers(pipeline_out, mean_k, multiplier)
     # writers.copc rejects "all" next to typed dimensions: the input ones are listed by name
-    kept_dims = [f"{name}=double" for pdal_name, name in INPUT_EXTRA_DIMS.items() if pdal_name in points.dtype.names]
+    kept_dims = [dim for pdal_name, dim in INPUT_EXTRA_DIMS.items() if pdal_name in points.dtype.names]
     parameters = STANDARD_PARAMETERS | {"extra_dims": STANDARD_PARAMETERS["extra_dims"] + kept_dims}
     (pipeline_out | pdal.Writer.copc(filename=output_path, a_srs=srid, **parameters)).execute()
 
