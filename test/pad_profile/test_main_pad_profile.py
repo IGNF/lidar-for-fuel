@@ -18,12 +18,14 @@ _GLOBAL_ORIGIN_Y = 6045536.75
 _RESOLUTION_FACTOR = 10.0
 
 # File produced by the preprocessing pipeline: has all 4 required extra dims.
-PREPROCESSED_LAS = Path("data/pointcloud/test_semis_2024_0751_6690_LA93_IGN69_filter_trajectory_1311_preprocessed.laz")
+PREPROCESSED_LAS = Path(
+    "data/pointcloud/test_semis_2024_0751_6690_LA93_IGN69_filter_trajectory_1311_preprocessed.copc.laz"
+)
 
 # 3x3 grid of real neighboring tiles, used to exercise real buffer merging (as opposed to
 # a single isolated tile copied into an empty directory, which has no neighbors to merge in).
 BUFFER_DIR = Path("data/buffer")
-CENTRAL_TILE = BUFFER_DIR / "Semis_2022_0691_6484_LA93_IGN69_preprocessed.laz"
+CENTRAL_TILE = BUFFER_DIR / "Semis_2022_0691_6484_LA93_IGN69_preprocessed.copc.laz"
 
 # The 8 rasters `export_raster` writes, one GeoTIFF each (see export_raster.raster_columns).
 _RASTER_NAMES = (
@@ -95,8 +97,8 @@ def test_pad_profile_one_tile_real_las_writes_coherent_rasters(tmp_path):
     # (e.g. Semis_2024_0751_6690_...). Strip the fixture's leading "test_" segment so the tile
     # coordinates are parsed from the right fields.
     TMP_PATH.mkdir(parents=True, exist_ok=True)
-    tile_name = real_las.stem.removeprefix("test_")
-    tile = TMP_PATH / f"{tile_name}.copc.laz"
+    tile = TMP_PATH / real_las.name.removeprefix("test_")
+    tile_name = tile.name.removesuffix(".copc.laz")
     shutil.copy(real_las, tile)
 
     # Lower quality guards so the pixels pass pad_metrics_core and reach the rasters.
@@ -172,7 +174,7 @@ def test_pad_profile_one_tile_buffered_rasters_cover_more_pixels_than_unbuffered
     pad_profile_one_tile(buffer_width=0, output_dir=str(unbuffered_dir), **common_kwargs)
     pad_profile_one_tile(buffer_width=50, output_dir=str(buffered_dir), **common_kwargs)
 
-    raster_name = f"{CENTRAL_TILE.stem}_pad_profile_1m.tif"
+    raster_name = f"{CENTRAL_TILE.name.removesuffix('.copc.laz')}_pad_profile_1m.tif"
     unbuffered_raster = unbuffered_dir / raster_name
     buffered_raster = buffered_dir / raster_name
 
@@ -218,8 +220,24 @@ def test_main_reads_only_the_copc_files_of_a_folder(tmp_path, monkeypatch, caplo
     assert messages == ["Processing tile : X", "Processing tile : Y"]
 
 
-def test_main_accepts_a_laz_input_filename(tmp_path, monkeypatch):
-    assert _run_main(monkeypatch, tmp_path, "io.input_filename=X.laz") == ["X.laz"]
+def test_main_processes_only_the_input_filename(tmp_path, monkeypatch):
+    for name in ("X.copc.laz", "Y.copc.laz"):
+        (tmp_path / name).touch()
+
+    assert _run_main(monkeypatch, tmp_path, "io.input_filename=X.copc.laz") == ["X.copc.laz"]
+
+
+def test_main_rejects_a_laz_input_filename(tmp_path):
+    """Only the `.copc.laz` files are accepted, also through `io.input_filename`."""
+    (tmp_path / "X.laz").touch()
+    with initialize(config_path="../../configs", version_base="1.2"):
+        config = compose(
+            config_name="config",
+            overrides=[f"io.input_dir={tmp_path}", f"io.output_dir={tmp_path / 'out'}", "io.input_filename=X.laz"],
+        )
+
+    with pytest.raises(ValueError, match="Unsupported extension"):
+        main_pad_profile.main(config)
 
 
 def test_main_warns_without_copc_file(tmp_path, monkeypatch, caplog):

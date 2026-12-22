@@ -1,7 +1,7 @@
 """
 LiDAR file validation utility for the PAD PROFILE pipeline.
 
-Extends the base LAS/LAZ validation with a check that the four extra dimensions
+Accepts only COPC files (`.copc.laz`), the output of step 1, and checks that the four extra dimensions
 required for the PAD PROFILE processing (h_agl, X_sensor, Y_sensor, Z_sensor)
 are present in the file. Only the file header is read so that large tiles are
 never loaded into memory during validation.
@@ -17,7 +17,7 @@ REQUIRED_EXTRA_DIMS = {"h_agl", "X_sensor", "Y_sensor", "Z_sensor"}
 
 
 def check_lidar_file(input_file: str) -> None:
-    """Validate a LiDAR file (.las or .laz) for the PAD PROFILE pipeline.
+    """Validate a COPC file (.copc.laz) for the PAD PROFILE pipeline.
 
     In addition to the base checks (path, extension, existence), this function
     verifies that the file contains the four extra dimensions needed by the PAD
@@ -27,11 +27,11 @@ def check_lidar_file(input_file: str) -> None:
     loaded into memory.
 
     Args:
-        input_file (str): Path to .las or .laz file.
+        input_file (str): Path to the .copc.laz file.
 
     Raises:
         ValueError: If the input path is not a non-empty string, if the file
-            extension is not `.las` or `.laz`, or if one or more required extra
+            extension is not `.copc.laz`, or if one or more required extra
             dimensions (h_agl, X_sensor, Y_sensor, Z_sensor) are missing.
         FileNotFoundError: If the input file does not exist at the given path.
     """
@@ -41,9 +41,8 @@ def check_lidar_file(input_file: str) -> None:
     if not os.path.exists(input_file):
         raise FileNotFoundError(f"File not found: {input_file}")
 
-    ext = os.path.splitext(input_file)[1].lower()
-    if ext not in (".las", ".laz"):
-        raise ValueError(f"Unsupported extension: {ext}")
+    if not input_file.lower().endswith(".copc.laz"):
+        raise ValueError(f"Unsupported extension: {input_file}. Expected a .copc.laz file, output of step 1.")
 
     # Read only the header — no point data is loaded
     with laspy.open(input_file) as reader:

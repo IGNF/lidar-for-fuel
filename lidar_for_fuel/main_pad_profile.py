@@ -59,7 +59,7 @@ def pad_profile_one_tile(
     """Compute PAD metrics for one tile, per CosiaFrance pixel.
 
     Args:
-        input_filename (str): Path to the input LAS/LAZ file.
+        input_filename (str): Path to the input COPC file (`.copc.laz`).
         input_dir (str): Directory containing all tiles, used to look up neighboring
             tiles when adding the buffer.
         buffer_width (float): Width (m) of the buffer merged in from neighboring tiles
@@ -175,9 +175,9 @@ def pad_profile_one_tile(
 
 @hydra.main(config_path="../configs/", config_name="config.yaml", version_base="1.2")
 def main(config: DictConfig):
-    """Compute PAD metrics from the input LAS/LAZ file and save it as several RASTER files.
+    """Compute PAD metrics from the input COPC file and save it as several RASTER files.
 
-    It can run either on a single file, or on each `.copc.laz` file of a folder (the other files are ignored).
+    It can run either on a single `.copc.laz` file, or on each one of a folder (the other files are ignored).
 
     Args:
         config (DictConfig): hydra configuration (configs/config.yaml by default).

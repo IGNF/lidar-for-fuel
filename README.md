@@ -150,7 +150,7 @@ Computes vertical plant area density (PAD) profiles : 9 rasters (.GeoTiff).
 ```
 
 #### **Inputs**: 
-- `io.input_dir` : The folder which contains the tiles, output of step 1. Only its `.copc.laz` files are read, the other files are ignored. To process only one file (LAS/LAZ), also use the parameter `io.input_filename`.
+- `io.input_dir` : The folder which contains the tiles, output of step 1. Only its `.copc.laz` files are read, the other files are ignored. To process only one file, which must also be a `.copc.laz`, also use the parameter `io.input_filename`.
 
 #### **Parameters**: 
 - The `pad_profile` section of the config gives : 

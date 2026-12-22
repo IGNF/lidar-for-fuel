@@ -16,10 +16,9 @@ from lidar_for_fuel.pad_profile.validate_lidar_preprocessing_file import (
 TMP_PATH = Path("./tmp/check_lidar_pad_profile")
 
 # File produced by the preprocessing pipeline: has all 4 required extra dims.
-PREPROCESSED_LAS = Path("data/pointcloud/test_semis_2024_0751_6690_LA93_IGN69_filter_trajectory_1311_preprocessed.laz")
-
-# Standard raw file: no extra dims.
-RAW_LAS = Path("data/pointcloud/test_semis_2022_0897_6577_LA93_IGN69_decimation.laz")
+PREPROCESSED_LAS = Path(
+    "data/pointcloud/test_semis_2024_0751_6690_LA93_IGN69_filter_trajectory_1311_preprocessed.copc.laz"
+)
 
 
 def setup_module(module):
@@ -48,25 +47,29 @@ def _write_las_with_extra_dims(path: Path, extra_dim_names: list[str]) -> None:
 
 def test_check_lidar_file_not_exists():
     with pytest.raises(FileNotFoundError):
-        check_lidar_file("nonexistent.laz")
+        check_lidar_file("nonexistent.copc.laz")
 
 
-def test_check_lidar_file_unsupported_extension():
-    unsupported = TMP_PATH / "file.txt"
+@pytest.mark.parametrize("name", ["file.txt", "file.las", "file.laz", "copc.laz"])
+def test_check_lidar_file_unsupported_extension(name):
+    """Only the `.copc.laz` files are accepted, not the other LAS/LAZ files."""
+    unsupported = TMP_PATH / name
     unsupported.write_text("fake")
     with pytest.raises(ValueError, match="Unsupported extension"):
         check_lidar_file(str(unsupported))
 
 
 def test_check_lidar_file_missing_all_extra_dims():
-    """A raw LAS file without any extra dims must raise ValueError naming missing dims."""
+    """A file without any extra dims must raise ValueError naming missing dims."""
+    raw = TMP_PATH / "raw.copc.laz"
+    _write_las_with_extra_dims(raw, [])
     with pytest.raises(ValueError, match="Missing required extra dimensions"):
-        check_lidar_file(str(RAW_LAS))
+        check_lidar_file(str(raw))
 
 
 def test_check_lidar_file_missing_some_extra_dims():
     """A file with only a subset of the required extra dims must raise ValueError."""
-    partial = TMP_PATH / "partial_extra_dims.laz"
+    partial = TMP_PATH / "partial_extra_dims.copc.laz"
     _write_las_with_extra_dims(partial, ["h_agl", "X_sensor"])  # Y_sensor and Z_sensor missing
     with pytest.raises(ValueError, match="Missing required extra dimensions") as exc_info:
         check_lidar_file(str(partial))
