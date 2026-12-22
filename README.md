@@ -76,7 +76,7 @@ dtm:
 
 ```
 #### **Output**: 
-- `io.output_dir` : The folder where the preprocessed clouds are written: one COPC file `<tile>.copc.laz` per tile, with the name of the input tile, input of step 2. The dimensions `h_agl` (height above ground), `X_sensor`, `Y_sensor` and `Z_sensor` are added; `Z` stays the altitude. The outliers are kept, in class 18. The points without DTM value are removed. The clouds have a standard format: LAS 1.4, scale 0.01, offset 0, projection of `io.spatial_reference` in WKT (global encoding 17); `X_sensor` and `Y_sensor` are in float64, `Z_sensor` and `h_agl` in float32; the colors of the input are kept, and the point format depends on them: 6 without color, 7 with RGB, 8 with RGB and infrared.
+- `io.output_dir` : The folder where the preprocessed clouds are written: one COPC file `<tile>.copc.laz` per tile, with the name of the input tile, input of step 2. The dimensions `h_agl` (height above ground), `X_sensor`, `Y_sensor` and `Z_sensor` are added; `Z` stays the altitude. The outliers are kept, in class 18. The points without DTM value are removed. The clouds have a standard format: LAS 1.4, scale 0.01, offset 0, projection of `io.spatial_reference` in WKT (global encoding 17); `X_sensor` and `Y_sensor` are in float64, `Z_sensor` and `h_agl` in float32; the extra dimensions `dtm_marker`, `dsm_marker` and `Time` are kept, in float64, when the input has them, the other extra dimensions of the input are not written; the colors of the input are kept, and the point format depends on them: 6 without color, 7 with RGB, 8 with RGB and infrared.
 
 Example: [scripts/example_launch_preprocessing.sh](scripts/example_launch_preprocessing.sh).
 

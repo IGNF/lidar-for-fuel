@@ -41,8 +41,9 @@ def _make_flat_dtm(path: Path, z_value: float, bounds: tuple) -> str:
     return str(path)
 
 
-def _assert_standard_format(path: Path, epsg: int = 2154) -> None:
-    """The cloud is a COPC file with the standard header and types of extra dimensions."""
+def _assert_standard_format(path: Path, epsg: int = 2154, input_dims=("dtm_marker", "dsm_marker")) -> None:
+    """The cloud is a COPC file with the standard header and types of extra dimensions. `input_dims`: extra
+    dimensions kept from the input."""
     pipeline = pdal.Reader.copc(filename=str(path)).pipeline()
     pipeline.execute()
     metadata = pipeline.metadata["metadata"]["readers.copc"]
@@ -57,7 +58,8 @@ def _assert_standard_format(path: Path, epsg: int = 2154) -> None:
 
     with laspy.open(path) as reader:
         types = {dim.name: dim.dtype for dim in reader.header.point_format.extra_dimensions}
-    assert types == {"X_sensor": np.float64, "Y_sensor": np.float64, "Z_sensor": np.float32, "h_agl": np.float32}
+    added = {"X_sensor": np.float64, "Y_sensor": np.float64, "Z_sensor": np.float32, "h_agl": np.float32}
+    assert types == added | {name: np.float64 for name in input_dims}
 
 
 def test_pipeline_with_trajectory(tmp_path):
@@ -189,6 +191,31 @@ def test_pipeline_keeps_the_colors(tmp_path):
     assert result.header.point_format.id == 7
     assert [np.unique(result[name]).tolist() for name in ("red", "green", "blue")] == [[1000], [2000], [3000]]
     _assert_standard_format(output)
+
+
+@pytest.mark.parametrize("input_dims", [("dtm_marker", "dsm_marker", "Time"), ()])
+def test_pipeline_keeps_the_input_extra_dimensions(tmp_path, input_dims):
+    """dtm_marker, dsm_marker and Time keep their values; those missing from the input are not created."""
+    las = laspy.read(_TILE_WITH_TRAJ)
+    las.remove_extra_dims(["dtm_marker", "dsm_marker"])
+    las.add_extra_dims([laspy.ExtraBytesParams(name, np.float64) for name in input_dims])
+    for factor, name in enumerate(input_dims, start=1):
+        las[name] = factor * np.asarray(las.gps_time)  # linked to the point: the COPC points are reordered
+    tile = tmp_path / "tile.laz"
+    las.write(tile)
+    output = tmp_path / "out.copc.laz"
+
+    preprocess_one_tile(
+        input_filename=str(tile),
+        trajectory_dir=str(_TRAJ_FOLDER),
+        output_path=str(output),
+        dtm_path=str(_DTM_TILE1),
+    )
+
+    _assert_standard_format(output, input_dims=input_dims)
+    result = laspy.read(output)
+    for factor, name in enumerate(input_dims, start=1):
+        np.testing.assert_array_equal(result[name], factor * np.asarray(result.gps_time))
 
 
 def test_pipeline_writes_the_srid(tmp_path):

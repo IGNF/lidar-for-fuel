@@ -50,7 +50,7 @@ def test_check_lidar_file_not_exists():
         check_lidar_file("nonexistent.copc.laz")
 
 
-@pytest.mark.parametrize("name", ["file.txt", "file.las", "file.laz", "copc.laz"])
+@pytest.mark.parametrize("name", ["file.txt", "file.las", "file.laz", "copc.laz", "file.COPC.LAZ"])
 def test_check_lidar_file_unsupported_extension(name):
     """Only the `.copc.laz` files are accepted, not the other LAS/LAZ files."""
     unsupported = TMP_PATH / name

@@ -1,8 +1,9 @@
 """
 LiDAR file validation utility for the PAD PROFILE pipeline.
 
-Accepts only COPC files (`.copc.laz`), the output of step 1, and checks that the four extra dimensions
-required for the PAD PROFILE processing (h_agl, X_sensor, Y_sensor, Z_sensor)
+Accepts only the `.copc.laz` files, the output of step 1 (the extension is
+checked, not the content), and checks that the four extra dimensions required
+for the PAD PROFILE processing (h_agl, X_sensor, Y_sensor, Z_sensor)
 are present in the file. Only the file header is read so that large tiles are
 never loaded into memory during validation.
 """
@@ -41,7 +42,7 @@ def check_lidar_file(input_file: str) -> None:
     if not os.path.exists(input_file):
         raise FileNotFoundError(f"File not found: {input_file}")
 
-    if not input_file.lower().endswith(".copc.laz"):
+    if not input_file.endswith(".copc.laz"):
         raise ValueError(f"Unsupported extension: {input_file}. Expected a .copc.laz file, output of step 1.")
 
     # Read only the header — no point data is loaded
