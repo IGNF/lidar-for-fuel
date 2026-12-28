@@ -15,7 +15,7 @@ from lidar_for_fuel.compare.compare_clouds import (
 )
 
 TILE = "0513_6856"  # X 513000 -> 514000, Y 6855000 -> 6856000
-IGN_NAME = f"Semis_2024_{TILE}_LA93_IGN69.laz"
+IGN_NAME = f"Semis_2024_{TILE}_LA93_IGN69.copc.laz"
 N_POINTS = 2000
 
 

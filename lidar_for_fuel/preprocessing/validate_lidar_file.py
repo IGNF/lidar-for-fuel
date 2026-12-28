@@ -22,9 +22,8 @@ def check_lidar_file(input_file: str, spatial_ref: str) -> pdal.Pipeline:
 
     Raises:
         ImportError: If the `pdal` library is not installed.
-        ValueError: If the input path is not a non-empty string, if the file
-            extension is not `.las` or `.laz`, or if the `dtm_marker` extra
-            dimension is missing.
+        ValueError: If the input path is not a non-empty string, or if the
+            file extension is not `.las` or `.laz`.
         FileNotFoundError: If the input file does not exist at the given path.
         IOError: If PDAL fails to read the file due to I/O or data corruption issues.
     """

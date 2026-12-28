@@ -12,7 +12,7 @@ _REAL_TRAJ_FOLDER = Path("data/trajectory")
 # Data for the comparison test against the R reference
 _FILTERED_LAS = Path("data/pointcloud/test_semis_2024_0751_6690_LA93_IGN69_filter_trajectory_1311.laz")
 _PREPROCESSED_LAS = Path(
-    "data/pointcloud/test_semis_2024_0751_6690_LA93_IGN69_filter_trajectory_1311_preprocessed.laz"
+    "data/pointcloud/test_semis_2024_0751_6690_LA93_IGN69_filter_trajectory_1311_preprocessed.copc.laz"
 )
 
 
@@ -73,6 +73,13 @@ def test_mixed_psid_nodata_only_for_missing(tmp_path):
 
     result = add_trajectory_to_points(points, str(tmp_path), nodata=0)
 
+    # X and Y stay in float64: float32 is too coarse for the Lambert-93 coordinates
+    assert [result.dtype[name] for name in ("X_sensor", "Y_sensor", "Z_sensor")] == [
+        np.float64,
+        np.float64,
+        np.float32,
+    ]
+
     mask_known = result["PointSourceId"] == 1
     mask_missing = result["PointSourceId"] == 99
 
@@ -107,6 +114,10 @@ def test_add_trajectory_against_r_reference():
 
     # ── Load the R reference ──────────────────────────────────────────────────
     las_ref = laspy.read(str(_PREPROCESSED_LAS))
+    # The points of a COPC file are reordered: both sides are sorted by GPS time to be paired
+    las_ref = las_ref[np.argsort(las_ref["gps_time"], kind="stable")]
+    result = result[np.argsort(result["GpsTime"], kind="stable")]
+    np.testing.assert_allclose(result["GpsTime"], las_ref["gps_time"], rtol=0, atol=1e-6)
 
     # ── 1. Field presence ─────────────────────────────────────────────────────
     assert "X_sensor" in result.dtype.names

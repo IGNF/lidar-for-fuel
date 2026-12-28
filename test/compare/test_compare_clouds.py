@@ -64,12 +64,18 @@ def test_compute_statistics_without_value():
 
 @pytest.fixture
 def two_ign_tiles(clouds, write_cloud):
-    """Second IGN tile, 0516_6856, that no INRAE cloud touches, and .copc.laz copies on both sides."""
+    """Second IGN tile, 0516_6856, that no INRAE cloud touches, a .laz cloud on the IGN side and a .copc.laz copy on
+    the INRAE side: both are ignored."""
     extra = {name: np.ones(2) for name in ("h_agl", "X_sensor", "Y_sensor", "Z_sensor")}
     write_cloud(
-        clouds.preproc_ign_dir / "B_0516_6856.laz", [516100, 516900], [6855100, 6855900], [300, 301], [5, 5], extra
+        clouds.preproc_ign_dir / "B_0516_6856.copc.laz",
+        [516100, 516900],
+        [6855100, 6855900],
+        [300, 301],
+        [5, 5],
+        extra,
     )
-    (clouds.preproc_ign_dir / "B_0516_6856.copc.laz").touch()
+    (clouds.preproc_ign_dir / "B_0516_6856.laz").touch()
     (clouds.preproc_inrae_dir / "south_preproc.copc.laz").touch()
 
 
@@ -77,7 +83,7 @@ def test_match_tiles(clouds, two_ign_tiles):
     matches = match_tiles(clouds.preproc_ign_dir, clouds.preproc_inrae_dir, 1000, 0.2)
 
     assert [(m.ign_file.name, m.tile, [f.name for f in m.inrae_files]) for m in matches] == [
-        ("B_0516_6856.laz", "0516_6856", []),
+        ("B_0516_6856.copc.laz", "0516_6856", []),
         (clouds.ign_file.name, clouds.tile, ["north_preproc.laz", "south_preproc.laz"]),
     ]
     assert matches[0].coverage == 0

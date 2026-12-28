@@ -82,8 +82,14 @@ fuel_metrics:
   pad_max: 5 # PAD cap (m²/m³) applied when step 3 reads the PAD raster
 
 compare:
-  inrae_dir: null  # directory of the INRAE run, with its preprocessed clouds in preproc/
+  inrae_dir: null  # directory of the INRAE run
+  # Compared steps: "clouds" (step 1, preprocessed clouds), "pad" (step 2, PAD profiles of 1 m), "fuel_metrics"
+  # (step 3, fuel metrics)
+  steps: [clouds, pad, fuel_metrics]
   clouds:
+    # Folders of the preprocessed clouds in io.input_dir and in compare.inrae_dir. null: the directory itself
+    ign_folder: tiles_preprocessing
+    inrae_folder: preproc
     # "sensor": unknown for the points without trajectory (IGN: preprocessing.trajectory.nodata
     # or NaN; INRAE: 0 or NaN)
     dimensions:

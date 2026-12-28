@@ -36,7 +36,7 @@ def filter_z_by_height(
             the canopy. Points with h_agl > height_filter are removed. Default: 80.
 
     Returns:
-        np.ndarray: Filtered structured array with h_agl (float64) and filtered added as an
+        np.ndarray: Filtered structured array with h_agl (float32) and filtered added as an
             extra field.
     """
     # Remove points too low (<-3) or too high (>height_filter m)
@@ -70,7 +70,7 @@ def add_h_agl(
             or outside the DTM extent. Default: -9999 (from config dtm.nodata_value).
 
     Returns:
-        np.ndarray: Filtered structured array with h_agl (float64) added as an
+        np.ndarray: Filtered structured array with h_agl (float32) added as an
             extra field.
     """
     # Load DTM raster and build coordinate arrays for pixel centres
@@ -101,7 +101,7 @@ def add_h_agl(
     z_ground = interp(np.column_stack([points["Y"], points["X"]]))
 
     # Compute vertical height above ground
-    h_agl = (points["Z"] - z_ground).astype(np.float64)
+    h_agl = (points["Z"] - z_ground).astype(np.float32)
 
     # Assign nodata_value to points on NoData DTM pixels or outside DTM extent
     nan_mask = np.isnan(h_agl)
@@ -115,6 +115,6 @@ def add_h_agl(
     logger.debug("h_agl — min: %.2f m, max: %.2f m, mean: %.2f m", h_agl.min(), h_agl.max(), h_agl.mean())
 
     # Append h_agl as extra dimension
-    points_with_h_agl = rfn.append_fields(points, "h_agl", h_agl, dtypes=np.float64, usemask=False)
+    points_with_h_agl = rfn.append_fields(points, "h_agl", h_agl, dtypes=np.float32, usemask=False)
 
     return points_with_h_agl

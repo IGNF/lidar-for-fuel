@@ -151,8 +151,8 @@ def match_tiles(
         preproc_inrae_dir (Path): Folder of the preprocessed INRAE clouds (`*_preproc.laz`).
         tile_width (int): Width of the IGN tiles in meters (config.tile_geometry.tile_width).
         min_inrae_share (float): Share of the IGN tile (0 to 1) that an INRAE cloud must cover to be kept.
-        filenames (list[str] | None): IGN clouds to pair. Default: all the `.laz` files of `preproc_ign_dir`,
-            without the `.copc.laz` copies.
+        filenames (list[str] | None): IGN clouds to pair. Default: all the `.copc.laz` files of
+            `preproc_ign_dir`; its other `.laz` files are ignored.
 
     Raises:
         ValueError: If the points of an IGN cloud do not all belong to the same tile.
@@ -165,7 +165,7 @@ def match_tiles(
     footprints = [_footprint(path) for path in inrae_files]
     tree = shapely.STRtree(footprints)  # spatial index: finds the INRAE clouds of a tile without testing them all
     if filenames is None:
-        filenames = sorted(path.name for path in preproc_ign_dir.glob("*.laz") if not path.name.endswith(".copc.laz"))
+        filenames = sorted(path.name for path in preproc_ign_dir.glob("*.copc.laz"))
     matches = []
     for filename in filenames:
         ign_file = preproc_ign_dir / filename

@@ -157,11 +157,11 @@ def add_trajectory_to_points(
 
     Returns:
         np.ndarray: Structured numpy array identical to the input, enriched
-        with three additional float64 fields:
+        with three additional fields:
 
-        - ``X_sensor`` — Interpolated sensor easting at the point GpsTime.
-        - ``Y_sensor`` — Interpolated sensor northing.
-        - ``Z_sensor`` — Interpolated sensor altitude.
+        - ``X_sensor`` — Interpolated sensor easting at the point GpsTime (float64).
+        - ``Y_sensor`` — Interpolated sensor northing (float64).
+        - ``Z_sensor`` — Interpolated sensor altitude (float32).
 
         Points with no associated trajectory receive *nodata*.
 
@@ -185,7 +185,7 @@ def add_trajectory_to_points(
     n = len(points)
     x_sensor_out = np.full(n, nodata, dtype=np.float64)
     y_sensor_out = np.full(n, nodata, dtype=np.float64)
-    z_sensor_out = np.full(n, nodata, dtype=np.float64)
+    z_sensor_out = np.full(n, nodata, dtype=np.float32)
 
     for psid in psids:
         if psid not in axis_index:
@@ -217,7 +217,7 @@ def add_trajectory_to_points(
         points,
         names=["X_sensor", "Y_sensor", "Z_sensor"],
         data=[x_sensor_out, y_sensor_out, z_sensor_out],
-        dtypes=[np.float64, np.float64, np.float64],
+        dtypes=[np.float64, np.float64, np.float32],
         usemask=False,
     )
 
