@@ -3,6 +3,7 @@ Export the LiDAR HD tile metadata to a GeoPackage.
 """
 import json
 from pathlib import Path
+
 import geopandas as gpd
 from shapely.geometry import box
 
@@ -32,7 +33,7 @@ def export_mtd(metadata: list[dict], output_path: Path, epsg: int = 2154) -> Non
 
     Args:
         metadata (list[dict]): One dictionary per LiDAR HD tile, as returned by
-            ``get_mtd_from_stream`` (optionally enriched by ``add_version_to_mtd``).
+            ``get_mtd_from_ta`` or ``get_mtd_from_stream`` (optionally enriched by ``add_version_to_mtd``).
         output_path (Path): Path of the GeoPackage file to write. Parent
             directories are created when missing. An existing file is replaced.
         epsg (int): EPSG code of the tile extents. Default: 2154 (Lambert 93).

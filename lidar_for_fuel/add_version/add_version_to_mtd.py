@@ -9,7 +9,7 @@ def add_version_to_mtd(metadata: list[dict]) -> list[dict]:
 
     Args:
         metadata (list[dict]): One dictionary per LiDAR HD tile, as returned by
-            ``get_mtd_from_stream``.
+            ``get_mtd_from_ta`` or ``get_mtd_from_stream``.
 
     Returns:
         list[dict]: The same list, each tile dictionary now carrying
