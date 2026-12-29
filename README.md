@@ -8,8 +8,7 @@ This repo contains the code [lidarForFuel](https://github.com/oliviermartin7/Lid
 Lidar-for-fuel aims to compute fuel metrics from airborne LiDAR data and map them at a large scale. 
 
 The main workflow has three steps:
-1. `fPCpretreatment()` has to match the `main_preprocessing.py` : normalizes the point cloud and adds sensor trajectory : in python, d has to match the 
-   information.
+1. `fPCpretreatment()` has to match the `main_preprocessing.py` : normalizes the point cloud and adds sensor trajectory. 
 2. `pad_metrics()` has to match the `main_pad_profile.py` : computes vertical plant area density (PAD) profiles.
 3. `ffuelmetricsRast()` has to match the `main_fuel_metrics.py` : derives fuel metrics from the profiles.
 
@@ -34,7 +33,7 @@ This library can be used in different ways:
 Each step is a [Hydra](https://hydra.cc) entry point: its parameters are in [configs/config.yaml](configs/config.yaml) and can be overridden on the command line. Each one runs on a single file (`io.input_filename`) or on all the files of a folder (`io.input_dir`), and writes its outputs in `io.output_dir`.
 
 
-### Step 1 — Preprocessing
+### Step 1.A — Preprocessing
 
 ```bash
 python -m lidar_for_fuel.main_preprocessing io.input_dir=<point cloud dir> io.input_trajectory_dir=<trajectory dir> io.output_dir=<output dir>
@@ -79,6 +78,56 @@ dtm:
 - `io.output_dir` : The folder where the preprocessed clouds are written: one COPC file `<tile>.copc.laz` per tile, with the name of the input tile, input of step 2. The dimensions `h_agl` (height above ground), `X_sensor`, `Y_sensor` and `Z_sensor` are added; `Z` stays the altitude. The outliers are kept, in class 18. The points without DTM value are removed. The clouds have a standard format: LAS 1.4, scale 0.01, offset 0, projection of `io.spatial_reference` in WKT (global encoding 17); `X_sensor` and `Y_sensor` are in float64, `Z_sensor` and `h_agl` in float32; the extra dimensions `dtm_marker` and `dsm_marker` (0 or 1, in uint8) and `Time` (in float64) are kept when the input has them, the other extra dimensions of the input are not written; the colors of the input are kept, and the point format depends on them: 6 without color, 7 with RGB, 8 with RGB and infrared.
 
 Example: [scripts/example_launch_preprocessing.sh](scripts/example_launch_preprocessing.sh).
+
+### Step 1.B — Metadata of the tiles
+
+```bash
+python -m lidar_for_fuel.main_add_version add_version.input_ta=<TA.geojson> add_version.output_dir=<output dir> add_version.output_filename=<name>.gpkg
+```
+
+Writes the metadata of the tiles, with the version of lidar_for_fuel, in a GeoPackage. The metadata come from the tile index ("tableau d'assemblage", TA) of the block, which also holds the production tiles at the edge of the block; no internet connection is required.
+
+#### **Inputs**: 
+- `add_version.input_ta` (mandatory) : The TA in GeoJSON, one feature per tile. An error is raised if one of the attributes below is missing, if the TA has no reference system (`crs`), or if it holds no tile. The point clouds are not read.
+
+#### **Output**: 
+- `<add_version.output_dir>/<add_version.output_filename>` : The GeoPackage (layer `metadata`), with one feature per tile of the TA, in the reference system of the TA (`io.spatial_reference` is not used). The tiles without geometry are ignored, with a warning. The other attributes of the TA are not written. The output folder must exist; an existing file is replaced.
+
+| Attribute | TA attribute | Value |
+|---|---|---|
+| `coordonnees_nw` | `nom` | text |
+| `systeme_planimetrique` | `rig` | text |
+| `systeme_altimetrique` | `rea` | text |
+| `code_mission` | `codemissio` | text |
+| `moa_acquisition` | `mouvrage` | text |
+| `moe_acquisition` | `moeuvreacq` | text |
+| `moe_classement_automatique` | `moeuvrecla` | text |
+| `moe_classement_manuel` | `moeuvreopt` | text |
+| `date_debut_acquisition` | `datedebut` | `yyyy-mm-dd` |
+| `date_fin_acquisition` | `datefin` | `yyyy-mm-dd` |
+| `date_edition` | `dateeditio` | `yyyy-mm-dd` |
+| `capteur` | `instrument` | list of sensors, in JSON |
+| `nombre_points` | `nb_pts` | integer |
+| `procede_classement` | `classement`, `reprises` | see below |
+| `version_lidarforfuel` | | version of lidar_for_fuel |
+
+| `classement` | `reprises` | `procede_classement` |
+|---|---|---|
+| LHDSTV1 | NR | ST_AUTO |
+| LHDSTV1 | LHDSTV1 | ST_AUTO_MANUEL |
+| LHDSTV1 | LHDOV1 | ST_AUTO_MANUEL_POST_EXP |
+| LHDSTV1 | LHDOV3 | ST_AUTO_MANUEL_POST_MIXAGE |
+| LHDV5 | NR | IGN_AUTO_V5 |
+| LHDV5DROM | NR | IGN_AUTO_DROM |
+| LHDV5 | LHDOV0 | IGN_AUTO_MANUEL |
+| LHDV5 | LHDOV1 | IGN_AUTO_POST_EXP |
+| LHDV5 | LHDOV2 | IGN_AUTO_POST_CHAMPS |
+| LHDV5 | LHDOV3 | IGN_AUTO_POST_MIXAGE |
+| LHDV5 | LHDOV4 | IGN_AUTO_POST_CHAMPS_MIXAGE |
+
+For any other pair, `procede_classement` is empty and a warning lists the pairs.
+
+Example: [scripts/example_launch_add_version.sh](scripts/example_launch_add_version.sh).
 
 
 ### Step 2 — PAD profile

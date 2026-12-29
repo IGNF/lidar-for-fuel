@@ -38,6 +38,7 @@ preprocessing:
     nodata: 0
 
 add_version:
+  input_ta: null  # tile index ("tableau d'assemblage", TA) in GeoJSON, with the metadata of the tiles
   output_filename: null
   output_dir: null
 
